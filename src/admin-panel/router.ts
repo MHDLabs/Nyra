@@ -17,6 +17,7 @@ import { ensureSchema } from "../db/schema.js";
 import { getAdminModelList, createCustomModel, updateModelAdmin, setModelApiKey, setDefaultModel, deleteCustomModel } from "../providers/registry.js";
 import { isMaintenanceMode, setMaintenanceMode } from "../db/maintenance.js";
 import { createBroadcast, calculateBroadcastTargets, startBroadcast, pauseBroadcast, resumeBroadcast, cancelBroadcast, listBroadcasts } from "../broadcast.js";
+import { listFailedUpdates, replayFailedUpdate } from "../dlq.js";
 
 function panelHtmlResponse(html) {
   return new Response(html, {
@@ -407,6 +408,11 @@ export async function routeAdminPanel(env, ctx, request, pathname) {
       return json(500, { error: "send_failed" });
     }
   }
+
+  if(path==="/admin-api/failed-updates"&&request.method==="GET"){try{const data=await listFailedUpdates(env,Math.min(Number(url.searchParams.get("limit"))||30,100),0);return json(200,data);}catch(error){return json(500,{error:"failed_updates_unavailable"});}}
+  const failedPrefix="/admin-api/failed-updates/",failedSuffix="/replay";
+  const failedId=path.startsWith(failedPrefix)&&path.endsWith(failedSuffix)?path.slice(failedPrefix.length,-failedSuffix.length):"";
+  if(request.method==="POST"&&/^[0-9]+$/.test(failedId)){const ok=await replayFailedUpdate(env,Number(failedId));return ok?json(202,{ok:true}):json(400,{error:"replay_failed"});}
 
   // GET /admin-api/stats
   if (path === "/admin-api/stats" && request.method === "GET") {

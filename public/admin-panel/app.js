@@ -66,8 +66,11 @@
   async function showApp() {
     loginView.hidden = true;
     appView.hidden = false;
-    await Promise.all([loadStats(), loadInbox(), loadUsers(), loadGroups(), loadModels(), loadMaintenance(), loadBroadcasts()]);
+    await Promise.all([loadStats(), loadInbox(), loadUsers(), loadGroups(), loadModels(), loadMaintenance(), loadBroadcasts(), loadFailedUpdates()]);
   }
+
+  async function loadFailedUpdates(){const host=$("failed-list");if(!host)return;try{const data=await api("/admin-api/failed-updates?limit=30");host.innerHTML="";const rows=data.items||[];if(!rows.length){host.innerHTML="<p class='muted'>هیچ رویداد ناموفقی ثبت نشده. عالیه.</p>";return;}rows.forEach(row=>{const card=document.createElement("div");card.className="failed-card";const title=document.createElement("strong");title.textContent="Update #"+row.update_id+" · Chat "+row.chat_id;const body=document.createElement("p");body.textContent=row.message_text||"بدون متن";const detail=document.createElement("small");detail.textContent=String(row.error_info||"").slice(0,240);card.append(title,body,detail);if(!row.replayed_at){const button=document.createElement("button");button.className="btn";button.textContent="ارسال مجدد";button.addEventListener("click",async()=>{if(!confirm("این رویداد دوباره وارد صف پردازش شود؟"))return;button.disabled=true;try{await api("/admin-api/failed-updates/"+row.id+"/replay",{method:"POST"});await loadFailedUpdates();}catch(error){alert("ارسال مجدد ناموفق بود: "+error.message);}finally{button.disabled=false;}});card.appendChild(button);}host.appendChild(card);});}catch(error){host.textContent="دریافت DLQ ناموفق بود: "+error.message;}}
+  $("failed-refresh").addEventListener("click",loadFailedUpdates);
 
   async function loadStats() {
     try {
