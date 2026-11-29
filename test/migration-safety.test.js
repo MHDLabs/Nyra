@@ -218,6 +218,7 @@ test("upgrading a legacy database preserves data and applies the new defaults", 
   assert.equal(db.prepare("SELECT status FROM broadcast_recipients WHERE broadcast_id = ? AND recipient_id = ?").get("b-legacy", 102).status, "sent");
   assert.equal(db.prepare("SELECT content FROM chat_logs WHERE message_id = ?").get(42).content, "Welcome back, Ali.");
   assert.equal(db.prepare("SELECT update_id FROM failed_updates WHERE update_id = ?").get(9001).update_id, 9001);
+  assert.ok(db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='inbox_read_cursors'").get(), "inbox cursors must be created by the forward-only migration");
 
   // Core user, group, and conversation records are retained.
   assert.equal(db.prepare("SELECT COUNT(*) AS c FROM users").get().c, 3);
