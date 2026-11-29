@@ -236,8 +236,19 @@ export async function replayFailedUpdate(env: DlqEnv, id: unknown): Promise<bool
       }
       await env.NYRA_QUEUE.send({ update });
     } else if ("update_id" in body && typeof body.update_id === "number") {
+      const update = body as any;
       pendingUpdateId = body.update_id;
-      await env.NYRA_QUEUE.send({ update: body });
+      const message = update.message || update.edited_message;
+      const callback = update.callback_query;
+      const chat = (message && message.chat) || (callback && callback.message && callback.message.chat);
+      const user = callback && callback.from;
+      const key = chat && chat.id != null ? "c:" + String(chat.id) : user && user.id != null ? "u:" + String(user.id) : "u:" + String(pendingUpdateId);
+      await env.DB.prepare(
+        "INSERT INTO queue_pending_updates (update_id,conversation_key,status,received_at) VALUES (?,?,0,?) " +
+        "ON CONFLICT(update_id) DO UPDATE SET conversation_key=excluded.conversation_key,status=0,received_at=excluded.received_at,completed_at=NULL"
+      ).bind(pendingUpdateId, key, ts).run();
+      pendingWasReset = true;
+      await env.NYRA_QUEUE.send({ update });
     } else return false;
 
     await env.DB.prepare("UPDATE failed_updates SET replayed_at=?,replay_claimed_at=NULL WHERE id=? AND replay_claimed_at=?").bind(now(), recordId, ts).run();
