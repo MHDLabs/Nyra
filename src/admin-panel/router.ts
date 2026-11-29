@@ -225,7 +225,9 @@ export async function routeAdminPanel(env, ctx, request, pathname) {
       return json(200,{conversations:rows.results||[]});
     } catch(error){console.error("admin inbox list failed:",error instanceof Error?error.message:String(error));return json(500,{error:"inbox_unavailable"});}
   }
-  const inboxChat=path.match(/^\\/admin-api\\/inbox\\/(-?\\d+)\\/messages$/);
+  const inboxPathPrefix="/admin-api/inbox/", inboxPathSuffix="/messages";
+  const inboxChatId=path.startsWith(inboxPathPrefix)&&path.endsWith(inboxPathSuffix)?path.slice(inboxPathPrefix.length,-inboxPathSuffix.length):"";
+  const inboxChat=/^-?[0-9]+$/.test(inboxChatId)?[null,inboxChatId]:null;
   if(inboxChat&&request.method==="GET"){
     try{await ensureSchema(env);const chatId=Number(inboxChat[1]);const limit=Math.min(Math.max(Number(url.searchParams.get("limit"))||60,1),100);const beforeId=Number(url.searchParams.get("before_id"));const hasBefore=Number.isSafeInteger(beforeId)&&beforeId>0;
       const result=await env.DB.prepare("SELECT id,chat_id,chat_type,message_id,user_id,role,content,media_type,created_at FROM chat_logs WHERE chat_id=? "+(hasBefore?"AND id < ? ":"")+"ORDER BY id DESC LIMIT ?").bind(...(hasBefore?[chatId,beforeId,limit]:[chatId,limit])).all();const messages=(result.results||[]).reverse();
@@ -237,7 +239,9 @@ export async function routeAdminPanel(env, ctx, request, pathname) {
   // Durable broadcast campaigns: create a draft, preview recipient count, then explicitly start.
   if(path==="/admin-api/broadcasts"&&request.method==="GET"){try{await ensureSchema(env);const page=Math.min(Math.max(Number(url.searchParams.get("page"))||0,0),1000);return json(200,await listBroadcasts(env,page,20));}catch{return json(500,{error:"broadcasts_unavailable"});}}
   if(path==="/admin-api/broadcasts"&&request.method==="POST"){let body;try{body=await request.json();}catch{return json(400,{error:"invalid_json"});}const message=String(body.message||"").trim(),targetType=String(body.target_type||"");if(!message||message.length>4000)return json(400,{error:"invalid_message"});if(!["all_users","active_users","all_chats"].includes(targetType))return json(400,{error:"invalid_target"});try{await ensureSchema(env);const adminId=Number(String(env.ADMIN_IDS||"").split(",")[0].trim());const created=await createBroadcast(env,adminId,message,targetType,null);const targets=await calculateBroadcastTargets(env,targetType,null);return json(201,{ok:true,broadcast_id:created.broadcastId,preview_count:targets.length});}catch(error){return json(400,{error:error instanceof Error?error.message:"broadcast_create_failed"});}}
-  const broadcastMatch=path.match(/^\\/admin-api\\/broadcasts\\/([A-Za-z0-9_-]{1,64})$/);
+  const broadcastPrefix="/admin-api/broadcasts/";
+  const broadcastId=path.startsWith(broadcastPrefix)?path.slice(broadcastPrefix.length):"";
+  const broadcastMatch=/^[A-Za-z0-9_-]{1,64}$/.test(broadcastId)?[null,broadcastId]:null;
   if(broadcastMatch&&request.method==="POST"){try{await ensureSchema(env);const adminId=Number(String(env.ADMIN_IDS||"").split(",")[0].trim());const result=await startBroadcast(env,ctx,broadcastMatch[1],adminId);return json(202,{ok:true,total_count:result.totalCount});}catch(error){return json(400,{error:error instanceof Error?error.message:"broadcast_start_failed"});}}
   if(broadcastMatch&&request.method==="PATCH"){let body;try{body=await request.json();}catch{return json(400,{error:"invalid_json"});}try{const adminId=Number(String(env.ADMIN_IDS||"").split(",")[0].trim());let result;if(body.action==="pause")result=await pauseBroadcast(env,broadcastMatch[1],adminId);else if(body.action==="resume")result=await resumeBroadcast(env,ctx,broadcastMatch[1],adminId);else if(body.action==="cancel")result=await cancelBroadcast(env,broadcastMatch[1],adminId);else return json(400,{error:"invalid_action"});return json(200,{ok:true,...result});}catch(error){return json(400,{error:error instanceof Error?error.message:"broadcast_update_failed"});}}
 
