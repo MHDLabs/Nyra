@@ -26,7 +26,8 @@ export async function logChatMessage(env: NyraEnv, entry) {
   if (!content && !entry.media_type) return;
   try {
     await env.DB.prepare(
-      "INSERT INTO chat_logs (chat_id, chat_type, message_id, user_id, role, content, media_type, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+      "INSERT INTO chat_logs (chat_id, chat_type, message_id, user_id, role, content, media_type, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) " +
+      "ON CONFLICT(chat_id,message_id,role) WHERE message_id IS NOT NULL DO UPDATE SET user_id=excluded.user_id,content=excluded.content,media_type=excluded.media_type,created_at=excluded.created_at"
     ).bind(
       chatId,
       chatType,
