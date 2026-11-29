@@ -194,6 +194,7 @@
           box.appendChild(b);
         });
         box.scrollTop = box.scrollHeight;
+        const toggle=document.createElement("button");toggle.className="btn";toggle.textContent=g.enabled?"غیرفعال‌کردن گروه":"فعال‌کردن گروه";toggle.addEventListener("click",async()=>{toggle.disabled=true;try{await api("/admin-api/groups/"+encodeURIComponent(g.chat_id),{method:"PATCH",body:{enabled:!g.enabled}});await loadGroups();}catch(error){alert("تغییر وضعیت گروه ناموفق بود: "+error.message);}finally{toggle.disabled=false;}});groupDetail.appendChild(toggle);
       });
       groupList.appendChild(el);
     });

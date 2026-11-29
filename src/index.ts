@@ -266,7 +266,7 @@ export default {
           msg.ack();
         } catch (err) {
           console.error("DLQ logging failed:", err.message);
-          msg.ack(); // Ack anyway to prevent infinite loop
+          safeRetry(msg); // Preserve the failed update; retry persistence instead of discarding it
         }
       }
       return;
