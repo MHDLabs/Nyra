@@ -29,16 +29,19 @@
         "description": "REQUIRED — numeric Telegram user ID(s) of the administrator(s), digits only (e.g. `123456789`), comma-separated for several. Find yours by sending any message to @userinfobot."
       },
       "AI_API_KEY": {
-        "description": "REQUIRED — central OpenAI-compatible API key, stored as a server-side Cloudflare Worker secret. Never expose it to users or browser clients."
+        "description": "Legacy compatibility only; the current model registry stores provider keys encrypted in D1 using NYRA_MODEL_ENCRYPTION_KEY."
       },
       "AI_MODEL": {
-        "description": "REQUIRED — one globally configured model identifier."
+        "description": "Legacy compatibility only; current model selection is managed through the D1 model catalog."
       },
       "AI_BASE_URL": {
-        "description": "Optional — OpenAI-compatible API base URL; defaults to https://api.openai.com/v1."
+        "description": "Legacy compatibility only; current provider endpoints are managed through the encrypted model catalog."
       },
       "AI_SUPPORTS_VISION": {
         "description": "Optional — set to true only when the configured model and endpoint support image input."
+      },
+      "NYRA_MODEL_ENCRYPTION_KEY": {
+        "description": "REQUIRED to save/decrypt provider API keys in the D1 model registry. Use a stable secret of at least 32 characters; do not rotate without re-entering affected provider keys."
       }
     }
   },
