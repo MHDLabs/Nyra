@@ -461,6 +461,14 @@ const SIMPLIFICATION_MIGRATIONS = [
       "CREATE TABLE IF NOT EXISTS inbox_read_cursors (chat_id INTEGER PRIMARY KEY, last_read_log_id INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL)",
       "CREATE INDEX IF NOT EXISTS idx_inbox_read_cursors_updated ON inbox_read_cursors(updated_at)"
     ]
+  },
+  {
+    id: 30,
+    label: "add isolate-independent admin login rate-limit storage",
+    statements: [
+      "CREATE TABLE IF NOT EXISTS admin_login_limits (ip_hash TEXT PRIMARY KEY, window_started_at INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0)",
+      "CREATE INDEX IF NOT EXISTS idx_admin_login_limits_window ON admin_login_limits(window_started_at)"
+    ]
   }
 ];
 

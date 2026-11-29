@@ -42,9 +42,26 @@ export function validateModelBaseUrl(input: unknown): string {
   const raw = String(input || "").trim().replace(/\/+$/, "");
   if (!raw || raw.length > 500) throw configError("Base URL is required and must be at most 500 characters.");
   let parsed: URL; try { parsed = new URL(raw); } catch { throw configError("Base URL must be an absolute URL."); }
-  const localHttp = parsed.protocol === "http:" && ["localhost", "127.0.0.1"].includes(parsed.hostname);
+  const host = parsed.hostname.toLowerCase().replace(/^\\[|\\]$/g, "");
+  const localHttp = parsed.protocol === "http:" && ["localhost", "127.0.0.1", "::1"].includes(host);
   if (parsed.protocol !== "https:" && !localHttp) throw configError("Base URL must use HTTPS (HTTP is allowed only for localhost).");
   if (parsed.username || parsed.password || parsed.search || parsed.hash) throw configError("Base URL cannot contain credentials, query parameters, or a fragment.");
+  if (parsed.port && !(localHttp && parsed.protocol === "http:")) throw configError("Custom provider URLs must use the default HTTPS port.");
+  if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") || host.endsWith(".internal")) {
+    if (!localHttp) throw configError("Private and local network hosts are not allowed.");
+  }
+  const ipv4 = host.match(/^(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})$/);
+  if (ipv4) {
+    const octets = ipv4.slice(1).map(Number);
+    if (octets.some((part) => part > 255) || octets[0] === 0 || octets[0] === 10 || octets[0] === 127 || octets[0] >= 224
+      || (octets[0] === 169 && octets[1] === 254) || (octets[0] === 172 && octets[1] >= 16 && octets[1] <= 31)
+      || (octets[0] === 192 && octets[1] === 168) || (octets[0] === 100 && octets[1] >= 64 && octets[1] <= 127)) {
+      if (!localHttp) throw configError("Private, loopback, link-local and reserved IP addresses are not allowed.");
+    }
+  }
+  if (host === "::" || host === "::1" || host.startsWith("fc") || host.startsWith("fd") || host.startsWith("fe80:")) {
+    if (!localHttp) throw configError("Private and loopback IPv6 addresses are not allowed.");
+  }
   if (/[{}]|ACCOUNT_ID/i.test(parsed.pathname)) throw configError("Replace the Cloudflare ACCOUNT_ID placeholder with the real account ID.");
   return raw;
 }
