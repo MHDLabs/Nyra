@@ -1,3 +1,5 @@
+> **Historical document:** This roadmap records the November 2026 simplification work and is retained for decision history. PR #132 was merged on 2026-11-23. Its single-model target is obsolete: the current product scope is documented in [PRODUCT-SCOPE.md](PRODUCT-SCOPE.md), and active work is tracked in [IMPROVEMENT-ROADMAP.md](IMPROVEMENT-ROADMAP.md). Do not use this historical roadmap as current architecture instructions.
+
 # Nyra Simplification Roadmap
 
 **Status:** Implementation complete; CI and both CodeQL analyses pass on the current PR head  
