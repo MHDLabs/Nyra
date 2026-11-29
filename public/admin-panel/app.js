@@ -18,7 +18,7 @@
     }
     localStorage.setItem("nyra_admin_theme", document.documentElement.getAttribute("data-theme"));
   }
-  theme(localStorage.getItem("nyra_admin_theme") || "light");
+  theme(localStorage.getItem("nyra_admin_theme") || "dark");
   document.querySelectorAll("[data-theme]").forEach((btn) => {
     btn.addEventListener("click", () => theme(btn.getAttribute("data-theme")));
   });
