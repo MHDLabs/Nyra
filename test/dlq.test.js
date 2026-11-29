@@ -12,6 +12,7 @@ function fakeEnv(rows) {
   return {
     store,
     sent,
+    pending: new Map(),
     DB: {
       prepare(sql) {
         return {
@@ -19,6 +20,11 @@ function fakeEnv(rows) {
           bind(...args) { this._args = args; return this; },
           async first() {
             if (sql.indexOf("COUNT(*)") !== -1) return { total: store.length };
+            if (sql.indexOf("UPDATE failed_updates SET replay_claimed_at") !== -1) {
+              const [claimAt,id,staleBefore]=this._args;const row=store.find(r=>r.id===id);
+              if(!row||row.replayed_at||(row.replay_claimed_at&&row.replay_claimed_at>=staleBefore))return null;
+              row.replay_claimed_at=claimAt;return {error_info:row.error_info};
+            }
             if (sql.indexOf("SELECT error_info") !== -1) {
               const id = this._args[0];
               const row = store.filter(function (r) { return r.id === id; })[0];
@@ -32,10 +38,13 @@ function fakeEnv(rows) {
             return { results: store.slice(offset, offset + limit) };
           },
           async run() {
+            if (sql.indexOf("INSERT INTO queue_pending_updates") !== -1) { const [updateId,key,status,receivedAt]=this._args; env.pending.set(updateId,{conversation_key:key,status,received_at:receivedAt}); }
+            if (sql.indexOf("UPDATE queue_pending_updates SET status=2") !== -1) { const [ts,id]=this._args; if(env.pending.has(id))Object.assign(env.pending.get(id),{status:2,completed_at:ts}); }
+            if (sql.indexOf("UPDATE failed_updates SET replay_claimed_at=NULL") !== -1) { const [id]=this._args;store.forEach(r=>{if(r.id===id)r.replay_claimed_at=null;}); }
             if (sql.indexOf("UPDATE failed_updates SET replayed_at") !== -1) {
               const ts = this._args[0];
               const id = this._args[1];
-              store.forEach(function (r) { if (r.id === id) r.replayed_at = ts; });
+              store.forEach(function (r) { if (r.id === id) { r.replayed_at = ts; r.replay_claimed_at = null; } });
             }
             return { success: true };
           }

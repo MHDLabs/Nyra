@@ -469,6 +469,11 @@ const SIMPLIFICATION_MIGRATIONS = [
       "CREATE TABLE IF NOT EXISTS admin_login_limits (ip_hash TEXT PRIMARY KEY, window_started_at INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0)",
       "CREATE INDEX IF NOT EXISTS idx_admin_login_limits_window ON admin_login_limits(window_started_at)"
     ]
+  },
+  {
+    id: 31,
+    label: "add an atomic claim for failed-update replay",
+    statements: ["ALTER TABLE failed_updates ADD COLUMN replay_claimed_at INTEGER"]
   }
 ];
 

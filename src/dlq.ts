@@ -204,43 +204,61 @@ export async function listFailedUpdates(
 export async function replayFailedUpdate(env: DlqEnv, id: unknown): Promise<boolean> {
   const recordId = asFiniteInt(id, 0);
   if (recordId <= 0) return false;
+  const ts = now();
+  const claim = await env.DB.prepare(
+    "UPDATE failed_updates SET replay_claimed_at=? WHERE id=? AND replayed_at IS NULL AND (replay_claimed_at IS NULL OR replay_claimed_at<?) RETURNING error_info"
+  ).bind(ts, recordId, ts - 300).first<{ error_info?: string }>();
+  if (!claim) return false;
 
-  const record = await env.DB.prepare("SELECT error_info, replayed_at FROM failed_updates WHERE id = ?")
-    .bind(recordId)
-    .first<{ error_info?: string; replayed_at?: number | null }>();
-  if (!record) return false;
-  if (record.replayed_at) return false;
-
+  let pendingUpdateId: number | null = null;
+  let pendingWasReset = false;
+  let completed = false;
   try {
-    const errorInfo = JSON.parse(record.error_info || "{}") as {
-      body?: { update?: unknown; media_group_flush?: unknown };
-    };
+    const errorInfo = JSON.parse(claim.error_info || "{}") as { body?: { update?: unknown; media_group_flush?: unknown } };
     const body = errorInfo.body;
     if (!body || typeof body !== "object") return false;
-
     if (body.media_group_flush && typeof body.media_group_flush === "object") {
       await env.NYRA_QUEUE.send({ media_group_flush: body.media_group_flush });
     } else if (body.update && typeof body.update === "object") {
-      // Current records wrap Telegram updates so internal queue jobs can coexist.
-      await env.NYRA_QUEUE.send({ update: body.update });
+      const update = body.update as any;
+      pendingUpdateId = Number.isSafeInteger(Number(update.update_id)) ? Number(update.update_id) : null;
+      if (pendingUpdateId != null && pendingUpdateId > 0) {
+        const message = update.message || update.edited_message;
+        const callback = update.callback_query;
+        const chat = (message && message.chat) || (callback && callback.message && callback.message.chat);
+        const user = callback && callback.from;
+        const key = chat && chat.id != null ? "c:" + String(chat.id) : user && user.id != null ? "u:" + String(user.id) : "u:" + String(pendingUpdateId);
+        await env.DB.prepare(
+          "INSERT INTO queue_pending_updates (update_id,conversation_key,status,received_at) VALUES (?,?,0,?) " +
+          "ON CONFLICT(update_id) DO UPDATE SET conversation_key=excluded.conversation_key,status=0,received_at=excluded.received_at,completed_at=NULL"
+        ).bind(pendingUpdateId, key, ts).run();
+        pendingWasReset = true;
+      }
+      await env.NYRA_QUEUE.send({ update });
     } else if ("update_id" in body && typeof body.update_id === "number") {
-      // Backward compatibility: older DLQ rows stored the Telegram update directly.
+      pendingUpdateId = body.update_id;
       await env.NYRA_QUEUE.send({ update: body });
-    } else {
-      return false;
-    }
-    await env.DB.prepare("UPDATE failed_updates SET replayed_at = ? WHERE id = ?").bind(now(), recordId).run();
+    } else return false;
+
+    await env.DB.prepare("UPDATE failed_updates SET replayed_at=?,replay_claimed_at=NULL WHERE id=? AND replay_claimed_at=?").bind(now(), recordId, ts).run();
+    completed = true;
     return true;
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    console.error("Failed to replay update:", redactSecrets(msg));
+    const message = err instanceof Error ? err.message : String(err);
+    console.error("Failed to replay update:", redactSecrets(message));
     return false;
+  } finally {
+    if (!completed) {
+      if (pendingWasReset && pendingUpdateId != null) {
+        try { await env.DB.prepare("UPDATE queue_pending_updates SET status=2,completed_at=? WHERE update_id=? AND status=0").bind(now(), pendingUpdateId).run(); }
+        catch (error) { console.error("Failed to restore queue state after replay failure:", redactSecrets(error instanceof Error ? error.message : String(error))); }
+      }
+      try { await env.DB.prepare("UPDATE failed_updates SET replay_claimed_at=NULL WHERE id=? AND replay_claimed_at=?").bind(recordId, ts).run(); }
+      catch (error) { console.error("Failed to release DLQ replay claim:", redactSecrets(error instanceof Error ? error.message : String(error))); }
+    }
   }
 }
 
-/**
- * Clean up old failed updates that have not been replayed.
- */
 export async function cleanupOldFailedUpdates(env: DlqEnv, retentionDays: unknown = 30): Promise<number> {
   const days = clampRetentionDays(retentionDays);
   const cutoff = now() - days * 24 * 3600;
