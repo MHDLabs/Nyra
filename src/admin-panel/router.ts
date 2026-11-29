@@ -12,7 +12,7 @@ import {
   listPrivateChatUsers, listGroupChats, listChatMessages, logChatMessage
 } from "../db/chat-logs.js";
 import { blockUser, unblockUser } from "../db/users.js";
-import { checkMemoryRate, isAdmin } from "../utils.js";
+import { isAdmin } from "../utils.js";
 import { ensureSchema } from "../db/schema.js";
 import { getAdminModelList, createCustomModel, updateModelAdmin, setModelApiKey, setDefaultModel, deleteCustomModel } from "../providers/registry.js";
 import { isMaintenanceMode, setMaintenanceMode } from "../db/maintenance.js";
@@ -221,7 +221,7 @@ export async function routeAdminPanel(env, ctx, request, pathname) {
   // Durable inbox: listing never marks messages read; explicit open advances only to fetched inbound rows.
   if (path === "/admin-api/inbox" && request.method === "GET") {
     try { await ensureSchema(env); const q=String(url.searchParams.get("q")||"").trim().slice(0,100); const limit=Math.min(Math.max(Number(url.searchParams.get("limit"))||60,1),100); const like="%"+q.replace(/[%_]/g,"")+"%";
-      const rows=await env.DB.prepare("SELECT cl.chat_id,MAX(cl.chat_type) AS chat_type,MAX(cl.id) AS latest_log_id,MAX(cl.created_at) AS last_message_at,SUM(CASE WHEN cl.role='user' AND cl.id>COALESCE(rc.last_read_log_id,0) THEN 1 ELSE 0 END) AS unread_count,MAX(CASE WHEN cl.role='user' THEN cl.content ELSE NULL END) AS last_user_message FROM chat_logs cl LEFT JOIN inbox_read_cursors rc ON rc.chat_id=cl.chat_id WHERE (?='' OR CAST(cl.chat_id AS TEXT) LIKE ? OR cl.content LIKE ?) GROUP BY cl.chat_id ORDER BY last_message_at DESC LIMIT ?").bind(q,like,like,limit).all();
+      const rows=await env.DB.prepare("SELECT cl.chat_id,MAX(cl.chat_type) AS chat_type,MAX(cl.id) AS latest_log_id,MAX(cl.created_at) AS last_message_at,SUM(CASE WHEN cl.role='user' AND cl.id>COALESCE(rc.last_read_log_id,0) THEN 1 ELSE 0 END) AS unread_count,(SELECT latest.content FROM chat_logs latest WHERE latest.chat_id=cl.chat_id AND latest.role='user' ORDER BY latest.id DESC LIMIT 1) AS last_user_message FROM chat_logs cl LEFT JOIN inbox_read_cursors rc ON rc.chat_id=cl.chat_id WHERE (?='' OR CAST(cl.chat_id AS TEXT) LIKE ? OR EXISTS(SELECT 1 FROM chat_logs matched WHERE matched.chat_id=cl.chat_id AND matched.content LIKE ?)) GROUP BY cl.chat_id ORDER BY last_message_at DESC LIMIT ?").bind(q,like,like,limit).all();
       return json(200,{conversations:rows.results||[]});
     } catch(error){console.error("admin inbox list failed:",error instanceof Error?error.message:String(error));return json(500,{error:"inbox_unavailable"});}
   }

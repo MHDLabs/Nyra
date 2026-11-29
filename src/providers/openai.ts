@@ -48,7 +48,6 @@ export async function generateOpenAICompatible(config, apiKey, messages, options
     redirect: "manual"
   }, timeoutMs);
   if (resp.status >= 300 && resp.status < 400) { const error: any = new Error("Provider redirects are not allowed."); error.category = "invalid_configuration"; throw error; }
-  if (resp.status >= 300 && resp.status < 400) { const error: any = new Error("Provider redirects are not allowed."); error.category = "invalid_configuration"; throw error; }
   if (!resp.ok) throw await parseProviderError(resp);
   let data;
   try { data = await resp.json(); }
@@ -119,8 +118,10 @@ export async function* streamOpenAICompatible(config, apiKey, messages, options,
     headers: buildProviderHeaders(apiKey, baseUrl),
     body: JSON.stringify(body),
     signal: signal,
-    cache: "no-store"
+    cache: "no-store",
+    redirect: "manual"
   });
+  if (resp.status >= 300 && resp.status < 400) { const error: any = new Error("Provider redirects are not allowed."); error.category = "invalid_configuration"; throw error; }
   if (!resp.ok) throw await parseProviderError(resp);
   if (!resp.body) {
     const err: any = new Error("No response body");
