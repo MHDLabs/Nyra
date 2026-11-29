@@ -55,3 +55,13 @@ test("inbox read cursors are isolated between private chats and groups", () => {
   assert.equal(unreadCount(db,101),0);
   assert.equal(unreadCount(db,-1001),1);
 });
+
+
+test("inbox history pagination uses a stable descending id cursor", () => {
+  const db=makeDb();
+  for(let i=1;i<=5;i++)db.prepare("INSERT INTO chat_logs(chat_id,chat_type,role,content,created_at) VALUES(?,?,?,?,?)").run(-1009,"supergroup","user","message "+i,i);
+  const newest=db.prepare("SELECT id,content FROM chat_logs WHERE chat_id=? ORDER BY id DESC LIMIT 2").all(-1009).reverse();
+  assert.deepEqual(newest.map(row=>row.content),["message 4","message 5"]);
+  const older=db.prepare("SELECT id,content FROM chat_logs WHERE chat_id=? AND id<? ORDER BY id DESC LIMIT 2").all(-1009,newest[0].id).reverse();
+  assert.deepEqual(older.map(row=>row.content),["message 2","message 3"]);
+});
