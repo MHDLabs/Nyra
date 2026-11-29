@@ -101,13 +101,13 @@
             <label>هدف</label>
             <select id="send-target">
               <option value="one">یک کاربر (telegram_id)</option>
-              <option value="all">همه کاربران (غیرمسدود)</option>
+              <option value="campaign">ساخت کمپین همگانی</option>
             </select>
             <input type="text" id="send-id" placeholder="telegram_id" />
             <label>متن پیام</label>
             <textarea id="send-text" rows="5" placeholder="متن پیام..."></textarea>
-            <button type="submit" class="btn primary">ارسال پیام</button>
-            <p id="send-result" class="muted"></p>
+            <button type="submit" class="btn primary">پیش‌نمایش و ادامه</button>
+            <p id="send-result" class="muted"></p><div id="campaign-list" class="campaign-list"></div>
           </form>
         </div>
       </section>
