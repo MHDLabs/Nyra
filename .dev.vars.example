@@ -5,14 +5,12 @@
 TELEGRAM_BOT_TOKEN=
 TELEGRAM_SECRET=
 ADMIN_IDS=
-AI_API_KEY=
+ADMIN_PANEL_PASSWORD=
+NYRA_MODEL_ENCRYPTION_KEY=
 
-# Required model configuration. All users share this single model.
+# Legacy compatibility only; current provider/model configuration is managed
+# through the encrypted D1 model catalog.
+AI_API_KEY=
 AI_MODEL=
 AI_BASE_URL=https://api.openai.com/v1
-
-# Keep false unless the configured model and endpoint support image input.
 AI_SUPPORTS_VISION=false
-
-# Optional password for the standalone web admin panel.
-ADMIN_PANEL_PASSWORD=
