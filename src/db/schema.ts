@@ -453,6 +453,14 @@ const SIMPLIFICATION_MIGRATIONS = [
     statements: [
       "UPDATE ai_models SET base_url='', updated_at=CAST(strftime('%s','now') AS INTEGER) WHERE provider='cloudflare' AND builtin=1"
     ]
+  },
+  {
+    id: 29,
+    label: "add durable admin inbox read cursors",
+    statements: [
+      "CREATE TABLE IF NOT EXISTS inbox_read_cursors (chat_id INTEGER PRIMARY KEY, last_read_log_id INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL)",
+      "CREATE INDEX IF NOT EXISTS idx_inbox_read_cursors_updated ON inbox_read_cursors(updated_at)"
+    ]
   }
 ];
 

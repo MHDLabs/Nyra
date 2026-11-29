@@ -66,7 +66,7 @@
   async function showApp() {
     loginView.hidden = true;
     appView.hidden = false;
-    await Promise.all([loadStats(), loadUsers(), loadGroups(), loadModels(), loadMaintenance()]);
+    await Promise.all([loadStats(), loadInbox(), loadUsers(), loadGroups(), loadModels(), loadMaintenance()]);
   }
 
   async function loadStats() {
@@ -78,6 +78,9 @@
     }
   }
 
+  async function loadInbox(q){const list=$("inbox-list"),summary=$("inbox-summary");if(!list)return;try{const data=await api("/admin-api/inbox?limit=100"+(q?"&q="+encodeURIComponent(q):""));const rows=data.conversations||[];list.innerHTML="";const unread=rows.reduce((n,row)=>n+Number(row.unread_count||0),0);summary.textContent=rows.length+" گفتگو · "+unread+" پیام خوانده‌نشده";if(!rows.length)list.innerHTML="<p class='muted center'>گفتگویی پیدا نشد.</p>";rows.forEach(row=>{const item=document.createElement("button");item.type="button";item.className="list-item inbox-item"+(Number(row.unread_count)?" unread":"");item.innerHTML="<span class='avatar'>"+(row.chat_type==="private"?"◉":"◎")+"</span><span class='meta'><strong>"+escapeHtml(row.chat_id)+"</strong><span>"+escapeHtml(row.last_user_message||row.chat_type||"گفتگو")+"</span></span>"+(Number(row.unread_count)?"<b class='unread-count'>"+Number(row.unread_count)+"</b>":"");item.addEventListener("click",()=>openInboxChat(row.chat_id,item));list.appendChild(item);});}catch(error){summary.textContent="خطا در دریافت Inbox: "+error.message;}}
+  async function openInboxChat(chatId,item){document.querySelectorAll("#inbox-list .list-item").forEach(n=>n.classList.remove("active"));if(item)item.classList.add("active");const host=$("inbox-detail");host.innerHTML="<p class='muted center'>در حال بارگذاری...</p>";try{const data=await api("/admin-api/inbox/"+encodeURIComponent(chatId)+"/messages?limit=100&open=1");host.innerHTML="<div class='inbox-chat-head'><div><span class='eyebrow'>CONVERSATION</span><h2>"+escapeHtml(chatId)+"</h2></div><span class='badge'>ذخیره‌شده در D1</span></div><div class='chat-box inbox-chat' id='inbox-chat'></div>";const box=$("inbox-chat");(data.messages||[]).forEach(m=>{const b=document.createElement("div");b.className="bubble "+(m.role==="assistant"?"assistant":"user");b.innerHTML=escapeHtml(m.content||"")+"<span class='when'>"+fmtTime(m.created_at)+(m.media_type?" · "+escapeHtml(m.media_type):"")+"</span>";box.appendChild(b);});box.scrollTop=box.scrollHeight;await loadInbox($("inbox-search").value.trim());}catch(error){host.innerHTML="<p class='error'>"+escapeHtml(error.message)+"</p>";}}
+  $("inbox-refresh").addEventListener("click",()=>loadInbox($("inbox-search").value.trim()));let inboxTimer;$("inbox-search").addEventListener("input",()=>{clearTimeout(inboxTimer);inboxTimer=setTimeout(()=>loadInbox($("inbox-search").value.trim()),250);});
   async function loadUsers(q) {
     const data = await api("/admin-api/users?limit=100" + (q ? "&q=" + encodeURIComponent(q) : ""));
     userList.innerHTML = "";

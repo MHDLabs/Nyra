@@ -182,6 +182,22 @@ export async function routeAdminPanel(env, ctx, request, pathname) {
     }
   }
 
+  // Durable inbox: listing never marks messages read; explicit open advances only to fetched inbound rows.
+  if (path === "/admin-api/inbox" && request.method === "GET") {
+    try { await ensureSchema(env); const q=String(url.searchParams.get("q")||"").trim().slice(0,100); const limit=Math.min(Math.max(Number(url.searchParams.get("limit"))||60,1),100); const like="%"+q.replace(/[%_]/g,"")+"%";
+      const rows=await env.DB.prepare("SELECT cl.chat_id,MAX(cl.chat_type) AS chat_type,MAX(cl.id) AS latest_log_id,MAX(cl.created_at) AS last_message_at,SUM(CASE WHEN cl.role='user' AND cl.id>COALESCE(rc.last_read_log_id,0) THEN 1 ELSE 0 END) AS unread_count,MAX(CASE WHEN cl.role='user' THEN cl.content ELSE NULL END) AS last_user_message FROM chat_logs cl LEFT JOIN inbox_read_cursors rc ON rc.chat_id=cl.chat_id WHERE (?='' OR CAST(cl.chat_id AS TEXT) LIKE ? OR cl.content LIKE ?) GROUP BY cl.chat_id ORDER BY last_message_at DESC LIMIT ?").bind(q,like,like,limit).all();
+      return json(200,{conversations:rows.results||[]});
+    } catch(error){console.error("admin inbox list failed:",error instanceof Error?error.message:String(error));return json(500,{error:"inbox_unavailable"});}
+  }
+  const inboxChat=path.match(/^\\/admin-api\\/inbox\\/(-?\\d+)\\/messages$/);
+  if(inboxChat&&request.method==="GET"){
+    try{await ensureSchema(env);const chatId=Number(inboxChat[1]);const limit=Math.min(Math.max(Number(url.searchParams.get("limit"))||60,1),100);const beforeId=Number(url.searchParams.get("before_id"));const hasBefore=Number.isSafeInteger(beforeId)&&beforeId>0;
+      const result=await env.DB.prepare("SELECT id,chat_id,chat_type,message_id,user_id,role,content,media_type,created_at FROM chat_logs WHERE chat_id=? "+(hasBefore?"AND id < ? ":"")+"ORDER BY id DESC LIMIT ?").bind(...(hasBefore?[chatId,beforeId,limit]:[chatId,limit])).all();const messages=(result.results||[]).reverse();
+      if(url.searchParams.get("open")==="1"){const lastInbound=messages.reduce((max,item)=>item.role==="user"?Math.max(max,Number(item.id)||0):max,0);if(lastInbound>0)await env.DB.prepare("INSERT INTO inbox_read_cursors(chat_id,last_read_log_id,updated_at) VALUES(?,?,?) ON CONFLICT(chat_id) DO UPDATE SET last_read_log_id=MAX(inbox_read_cursors.last_read_log_id,excluded.last_read_log_id),updated_at=excluded.updated_at").bind(chatId,lastInbound,now()).run();}
+      return json(200,{chat_id:chatId,messages,next_before_id:messages.length?messages[0].id:null});
+    }catch(error){console.error("admin inbox conversation failed:",error instanceof Error?error.message:String(error));return json(500,{error:"conversation_unavailable"});}
+  }
+
   // GET /admin-api/users
   if (path === "/admin-api/users" && request.method === "GET") {
     const rows = await listPrivateChatUsers(env, {
