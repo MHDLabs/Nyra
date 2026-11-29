@@ -1,68 +1,40 @@
-# Nyra Improvement Roadmap
+# Nyra improvement roadmap
 
-**Updated:** 2026-11-29  
-**Working branch:** `feat/nyra-reliability-admin-overhaul`  
-**Principle:** Keep it simple.
+## P0 — Repository and deployment hygiene
+- [x] Align package binding metadata, development variables, Wrangler comments and current multi-model architecture.
+- [x] Consolidate CI and production deployment behind the exact verified commit.
+- [x] Preserve the destructive migration 23 preflight and add post-bootstrap confirmation for migrations 23–31.
 
-A checked item requires code, tests, or workflow evidence. A successful Worker deployment is not proof that production D1 migrations were applied.
+## P1 — Persistent inbox
+- [x] Add forward-only D1 read-cursor migration.
+- [x] Add authenticated list, search, unread counts and conversation history endpoints.
+- [x] Mark read only on explicit open; update cursors monotonically from loaded inbound messages.
+- [x] Cover private/group isolation, concurrent arrivals, monotonic updates and persistent schema in tests.
+- [x] Add inbox UI with older-message pagination.
 
-## P0 — Release safety
+## P1 — Admin operations panel
+- [x] Dark-first Obsidian/liquid-glass design, responsive RTL layout, focus states and reduced-motion support.
+- [x] Remove remote font dependency.
+- [x] Add dashboard metrics from live D1 counts, without fabricated values.
+- [x] Keep user controls and add group activation controls.
+- [x] Replace synchronous 50-recipient broadcast with durable campaigns, preview, start, pause, resume and cancel.
+- [x] Add failed-update diagnostics and replay controls.
 
-- [x] Consolidate verification and production deployment into one workflow.
-- [x] Gate production deployment on successful verification.
-- [x] Restrict production deployment to pushes to `main`.
-- [x] Deploy the exact verified commit.
-- [x] Prevent cancellation of an active production deployment.
-- [ ] Verify PR checks and post-merge deployment through GitHub Actions.
-- [ ] Inspect production D1 migration history read-only before migration-dependent rollout.
-- [ ] Confirm destructive migration 23 is safely applied or block migration-dependent release.
+## P1 — Security and reliability hardening
+- [x] Move login throttling to D1 with hashed client identifiers and rolling windows.
+- [x] Enforce same-origin mutation checks and 16 KiB request-body bounds.
+- [x] Reject private/local provider IPs, non-HTTPS destinations and redirects.
+- [x] Retry DLQ persistence failures instead of acknowledging and dropping the failed message.
+- [x] Make manual DLQ replay claimable and restore the queue ordering row before re-enqueue.
+- [ ] Finish a complete queue lease/renewal and pending-update race audit.
+- [ ] Close the DNS-rebinding gap for custom provider hostnames; Worker-side URL checks cannot prove the resolved IP stays public.
+- [ ] Review public ADMIN_IDS configuration privacy and migrate it without risking production admin lockout.
 
-## P1 — Documentation correctness
-
-- [x] Align agent guidance with the current model registry.
-- [x] Amend the constitution to version 2.1.0.
-- [x] Align product scope with the current multi-model architecture.
-- [ ] Align `package.json` binding metadata and `.dev.vars.example`.
-- [ ] Reconcile Wrangler comments, administrator configuration privacy, and queue retry comments.
-
-## P1 — Backend security and reliability
-
-- [ ] Review admin login rate limiting across Cloudflare isolates.
-- [ ] Review CSRF/origin protection and request-size limits.
-- [ ] Review custom provider URL validation, redirects, and SSRF boundaries.
-- [ ] Review webhook archival and duplicate message logging.
-- [ ] Review queue leases, retries, pending update cleanup, and DLQ recovery.
-- [ ] Reconcile configured 10 queue retries with stale 3-retry comment.
-- [ ] Add focused regression tests for confirmed defects.
-
-## P1 — Persistent unread inbox
-
-- [ ] Design a forward-only D1 read-cursor migration after inspecting schema and retention semantics.
-- [ ] Add authenticated inbox list/search/unread-count endpoints.
-- [ ] Validate read cursors against actual inbound messages.
-- [ ] Ensure cursors are monotonic and newly arriving messages remain unread.
-- [ ] Add regression coverage for races, groups, private chats, pagination, and persistence.
-- [ ] Add inbox UI with explicit open-to-read behavior.
-
-## P1 — Admin panel redesign and workflows
-
-- [ ] Redesign the static panel with dark-first liquid glass styling.
-- [ ] Remove remote font/CDN runtime dependencies.
-- [ ] Improve responsive layout, RTL, accessibility, focus, and reduced-motion support.
-- [ ] Add dashboard metrics only where reliable source data exists.
-- [ ] Improve user and group workflows.
-- [ ] Integrate durable broadcast campaigns instead of the synchronous 50-recipient shortcut.
-- [ ] Add safe operational diagnostics without fabricated queue/provider metrics.
-
-## P2 — Final hardening and release
-
-- [ ] Run typechecks, tests, and Wrangler dry-run through GitHub Actions.
-- [ ] Review the complete PR diff and resolve confirmed high-severity findings.
-- [ ] Verify deployment SHA and production migration status separately.
-- [ ] Merge only after required checks pass.
-- [ ] Delete the temporary branch and confirm only `main` remains.
-- [ ] Verify a clean working tree and report blockers honestly.
+## P2 — Release gate
+- [x] Typecheck, full test suite and Wrangler dry-run pass on GitHub Actions.
+- [ ] Review the final diff and verify the production D1 migrations after deployment.
+- [ ] Merge only after all required checks and review findings are resolved.
+- [ ] Remove temporary branches and confirm only main remains.
 
 ## Acceptance evidence
-
-Every completed implementation item must have a commit, code location, test result, or workflow link. Items requiring production credentials or live D1 inspection remain incomplete until evidence exists.
+Every completed implementation item has a commit, test result or workflow run. The remaining security items are explicit blockers, not silently marked complete.

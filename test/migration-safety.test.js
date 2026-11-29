@@ -223,6 +223,7 @@ test("upgrading a legacy database preserves data and applies the new defaults", 
   // Core user, group, and conversation records are retained.
   assert.equal(db.prepare("SELECT COUNT(*) AS c FROM users").get().c, 3);
   assert.equal(db.prepare("SELECT COUNT(*) AS c FROM thread_messages").get().c, 1);
+  assert.ok(new Set(db.prepare("PRAGMA table_info(failed_updates)").all().map(column => column.name)).has("replay_claimed_at"));
   assert.equal(db.prepare("SELECT COUNT(*) AS c FROM chats").get().c, 3);
 
   // Migration 23 removes retired columns from the core users table.

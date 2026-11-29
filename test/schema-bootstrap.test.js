@@ -80,9 +80,11 @@ test("fresh ensureSchema applies all migrations and leaves only the simplified s
     assert.equal(columns.has(column), false, "fresh schema retained retired user column: " + column);
   }
 
-  for (const table of ["users", "chats", "thread_messages", "app_settings", "custom_personalities", "chat_logs", "broadcasts", "broadcast_recipients", "blocked_users", "failed_updates", "telegram_media_groups", "telegram_media_group_items", "inbox_read_cursors", "admin_login_limits", "failed_updates"]) {
+  for (const table of ["users", "chats", "thread_messages", "app_settings", "custom_personalities", "chat_logs", "broadcasts", "broadcast_recipients", "blocked_users", "failed_updates", "telegram_media_groups", "telegram_media_group_items", "inbox_read_cursors", "admin_login_limits"]) {
     const row = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?").get(table);
     assert.ok(row, "fresh schema omitted retained table: " + table);
   }
+  const failedColumns = new Set(db.prepare("PRAGMA table_info(failed_updates)").all().map(row => row.name));
+  assert.ok(failedColumns.has("replay_claimed_at"), "DLQ replay claim column must be migrated");
   assert.equal(db.prepare("SELECT COUNT(*) AS count FROM personalities WHERE personality_id = 'default'").get().count, 1);
 });
