@@ -89,7 +89,13 @@ jobs:
             cat /tmp/nyra-d1-migration-preflight.json
             exit 1
           fi
-          echo "Production D1 migration baseline 23-28 is present."
+          DUPLICATES="$(./node_modules/.bin/wrangler d1 execute nyra --remote --command "SELECT COUNT(*) AS duplicate_groups FROM (SELECT chat_id,message_id,role FROM chat_logs WHERE message_id IS NOT NULL GROUP BY chat_id,message_id,role HAVING COUNT(*)>1);" --json)"
+          if ! printf '%s' "$DUPLICATES" | jq -e '.. | objects | select(.duplicate_groups? == 0)' >/dev/null; then
+            echo "::error::Production chat_logs contains duplicate message identities. Migration 32 would fail; inspect and reconcile duplicates before deploying."
+            printf '%s\\n' "$DUPLICATES"
+            exit 1
+          fi
+          echo "Production D1 migration baseline 23-28 is present; chat archive identities are unique."
 
       - name: Deploy exact verified commit
         env:
@@ -132,10 +138,10 @@ jobs:
         run: |
           set -euo pipefail
           ./node_modules/.bin/wrangler d1 execute nyra --remote \\
-            --command "SELECT COUNT(*) AS applied_count FROM schema_migrations WHERE id BETWEEN 23 AND 31;" \\
+            --command "SELECT COUNT(*) AS applied_count FROM schema_migrations WHERE id BETWEEN 23 AND 32;" \\
             --json > /tmp/nyra-d1-migration-postflight.json
-          if ! jq -e '.. | objects | select(.applied_count? == 9)' /tmp/nyra-d1-migration-postflight.json >/dev/null; then
-            echo "::error::Production Worker is live but D1 migrations 23-31 are not all recorded."
+          if ! jq -e '.. | objects | select(.applied_count? == 10)' /tmp/nyra-d1-migration-postflight.json >/dev/null; then
+            echo "::error::Production Worker is live but D1 migrations 23-32 are not all recorded."
             cat /tmp/nyra-d1-migration-postflight.json
             exit 1
           fi

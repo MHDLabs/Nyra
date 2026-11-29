@@ -21,6 +21,7 @@
 ### Webhook and queue
 - Telegram webhook secrets are compared in constant time.
 - update_id is durably deduplicated before queue acceptance.
+- Archived chat messages use a unique chat/message/role identity; repeated delivery or manual replay updates the existing archive row instead of adding a duplicate.
 - Per-conversation ordering uses a D1 lease; the lease is renewed between turns and by a 60-second heartbeat during long processing. Lost leases cause remaining messages to retry.
 - Pending queue rows are cleaned after completion retention; queue retries remain bounded.
 - DLQ persistence errors retry instead of being acknowledged and discarded.

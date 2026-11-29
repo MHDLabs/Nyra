@@ -474,6 +474,11 @@ const SIMPLIFICATION_MIGRATIONS = [
     id: 31,
     label: "add an atomic claim for failed-update replay",
     statements: ["ALTER TABLE failed_updates ADD COLUMN replay_claimed_at INTEGER"]
+  },
+  {
+    id: 32,
+    label: "deduplicate archived Telegram messages by chat/message/role",
+    statements: ["CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_logs_message_identity ON chat_logs(chat_id,message_id,role) WHERE message_id IS NOT NULL"]
   }
 ];
 
