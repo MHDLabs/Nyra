@@ -354,6 +354,13 @@ export async function routeAdminPanel(env, ctx, request, pathname) {
     }
   }
 
+  const groupPathPrefix="/admin-api/groups/";
+  const groupIdText=path.startsWith(groupPathPrefix)?path.slice(groupPathPrefix.length):"";
+  if(request.method==="PATCH"&&/^-?[0-9]+$/.test(groupIdText)){
+    let body;try{body=await request.json();}catch{return json(400,{error:"invalid_json"});}
+    if(typeof body.enabled!=="boolean")return json(400,{error:"enabled_must_be_boolean"});
+    try{const result=await env.DB.prepare("UPDATE chats SET enabled=?,mode=?,disabled_by_admin=?,updated_at=? WHERE chat_id=? AND chat_type IN ('group','supergroup')").bind(body.enabled?1:0,body.enabled?"enabled":"disabled",body.enabled?0:1,now(),Number(groupIdText)).run();if(!result?.meta||result.meta.changes===0)return json(404,{error:"group_not_found"});return json(200,{ok:true,enabled:body.enabled});}catch(error){return json(500,{error:"group_update_failed"});}
+  }
   // GET /admin-api/groups
   if (path === "/admin-api/groups" && request.method === "GET") {
     const groups = await listGroupChats(env, {

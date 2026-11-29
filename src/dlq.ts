@@ -134,13 +134,15 @@ export async function logFailedUpdate(env: DlqEnv, message: unknown): Promise<vo
 
   try {
     await env.DB.prepare(
-      "INSERT INTO failed_updates (update_id, user_id, chat_id, message_text, error_info, created_at) VALUES (?, ?, ?, ?, ?, ?)"
+      "INSERT INTO failed_updates (update_id, user_id, chat_id, message_text, error_info, created_at) " +
+      "SELECT ?, ?, ?, ?, ?, ? WHERE ? = 0 OR NOT EXISTS (SELECT 1 FROM failed_updates WHERE update_id = ?)"
     )
-      .bind(updateId, userId, chatId, String(messageText).substring(0, 500), errorInfo, ts)
+      .bind(updateId, userId, chatId, String(messageText).substring(0, 500), errorInfo, ts, updateId, updateId)
       .run();
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     console.error("Failed to log DLQ message:", redactSecrets(msg));
+    throw err;
   }
 }
 

@@ -255,3 +255,9 @@ test("replayFailedUpdate rejects non-positive ids", async () => {
   assert.equal(await replayFailedUpdate(env, 0), false);
   assert.equal(await replayFailedUpdate(env, -1), false);
 });
+
+
+test("logFailedUpdate propagates D1 failures so the DLQ consumer can retry", async () => {
+  const env={DB:{prepare(){return{bind(){return this;},async run(){throw new Error("D1 unavailable");}};}}};
+  await assert.rejects(()=>logFailedUpdate(env,{body:{update:{update_id:91}}}),/D1 unavailable/);
+});
