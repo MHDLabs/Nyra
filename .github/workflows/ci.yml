@@ -120,7 +120,8 @@ jobs:
           for attempt in $(seq 1 12); do
             STATUS="$(curl -fsS --max-time 30 "https://nyra.mhdlabs.workers.dev/status" || true)"
             printf '%s\\n' "$STATUS"
-            if printf '%s\\n' "$STATUS" | grep -Fq "$EXPECTED_SHA"; then
+            BUILD_LINE="$(printf '%s\\n' "$STATUS" | grep '^Build:' || true)"
+            if printf '%s\\n' "$BUILD_LINE" | grep -Fq "$EXPECTED_SHA"; then
               echo "Confirmed: production Worker is running commit ${GITHUB_SHA}."
               exit 0
             fi
