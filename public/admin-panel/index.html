@@ -47,7 +47,8 @@
     </header>
 
     <main class="layout">
-      <section id="tab-inbox" class="tab active"><div class="panel list-panel"><div class="panel-head"><h2>صندوق گفتگوها</h2><button type="button" class="btn ghost" id="inbox-refresh">↻</button></div><input type="search" id="inbox-search" placeholder="جستجوی گفتگو یا شناسه..." /><div class="inbox-summary" id="inbox-summary">در حال دریافت گفتگوها...</div><div id="inbox-list" class="list"></div></div><div class="panel detail-panel" id="inbox-detail"><div class="empty-state"><span>✦</span><h2>مرکز گفتگوها</h2><p>برای مشاهده پیام‌ها، یک گفتگو را باز کن.</p></div></div></section>
+      <section id="tab-dashboard" class="tab active"><div class="panel full dashboard-hero"><div><span class="eyebrow">NYRA / CONTROL CENTER</span><h2>اتاق فرمان نایرا</h2><p class="muted">وضعیت زندهٔ سرویس، گفتگوها و صف پردازش</p></div><div class="dashboard-status"><span class="status-dot"></span><span>پنل عملیاتی</span></div></div><div class="dashboard-grid" id="dashboard-grid"><div class="metric-card"><span>در حال دریافت</span><strong>—</strong></div></div><div class="panel full dashboard-foot"><div><span class="eyebrow">ACTIVE MODEL</span><h3 id="dashboard-model">در حال بررسی...</h3></div><div><span class="eyebrow">DATABASE SCHEMA</span><h3 id="dashboard-schema">—</h3></div></div></section>
+      <section id="tab-inbox" class="tab"><div class="panel list-panel"><div class="panel-head"><h2>صندوق گفتگوها</h2><button type="button" class="btn ghost" id="inbox-refresh">↻</button></div><input type="search" id="inbox-search" placeholder="جستجوی گفتگو یا شناسه..." /><div class="inbox-summary" id="inbox-summary">در حال دریافت گفتگوها...</div><div id="inbox-list" class="list"></div></div><div class="panel detail-panel" id="inbox-detail"><div class="empty-state"><span>✦</span><h2>مرکز گفتگوها</h2><p>برای مشاهده پیام‌ها، یک گفتگو را باز کن.</p></div></div></section>
       <section id="tab-users" class="tab active">
         <div class="panel list-panel">
           <div class="panel-head"><h2>کاربران</h2></div>
@@ -114,7 +115,8 @@
     </main>
 
     <nav class="bottom-nav" id="bottom-nav">
-      <button type="button" data-tab="inbox" class="active"><span class="ico">◉</span>Inbox</button>
+      <button type="button" data-tab="dashboard" class="active"><span class="ico">⌂</span>داشبورد</button>
+      <button type="button" data-tab="inbox"><span class="ico">◉</span>Inbox</button>
       <button type="button" data-tab="users"><span class="ico">👤</span>کاربران</button>
       <button type="button" data-tab="groups"><span class="ico">👥</span>گروه‌ها</button>
       <button type="button" data-tab="broadcast"><span class="ico">✈</span>ارسال</button>
