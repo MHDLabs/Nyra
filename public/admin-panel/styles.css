@@ -1,5 +1,4 @@
 /* Nyra Admin — visual language inspired by White Panel soft glass UI */
-@import url("https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;600;700;800&display=swap");
 
 :root {
   --bg0: #dce9ff;
@@ -286,3 +285,38 @@ html[data-theme="dark"] #stats { background: rgba(255,255,255,0.06); }
 .model-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .model-form{max-width:720px;margin:14px 0 22px}
 .maintenance-box{margin-top:20px;padding:16px;border:1px solid var(--border);border-radius:18px}
+
+
+/* Refined liquid-glass surfaces — no remote font or runtime dependency. */
+:root {
+  --font-ui: Vazirmatn, "Segoe UI", Tahoma, sans-serif;
+}
+body {
+  font-family: var(--font-ui);
+  background:
+    radial-gradient(ellipse at 12% 8%, rgba(52, 112, 255, .16), transparent 38%),
+    radial-gradient(ellipse at 88% 92%, rgba(110, 72, 220, .12), transparent 42%),
+    var(--bg0);
+}
+.glass, .panel, .topbar, .login-card {
+  backdrop-filter: blur(22px) saturate(145%);
+  -webkit-backdrop-filter: blur(22px) saturate(145%);
+  border: 1px solid var(--card-border);
+  box-shadow: var(--shadow), inset 0 1px 0 rgba(255,255,255,.08);
+}
+.btn, input, select, textarea {
+  transition: border-color .18s ease, background-color .18s ease, box-shadow .18s ease, transform .18s ease;
+}
+.btn:hover { transform: translateY(-1px); }
+:focus-visible {
+  outline: 2px solid var(--blue-2);
+  outline-offset: 3px;
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+  }
+}
