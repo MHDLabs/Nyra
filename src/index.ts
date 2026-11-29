@@ -229,6 +229,7 @@ export default {
     ctx.waitUntil(cleanupOldFailedUpdates(env, 30));
     ctx.waitUntil(env.DB.prepare("DELETE FROM queue_pending_updates WHERE status<>0 AND completed_at<?")
       .bind(Math.floor(Date.now() / 1000) - 30 * 86400).run());
+    ctx.waitUntil(env.DB.prepare("DELETE FROM admin_login_limits WHERE window_started_at<?").bind(Date.now() - 24 * 60 * 60 * 1000).run());
   },
   // Queue consumer: runs the full AI pipeline outside the webhook request lifecycle.
   // Consumer invocations allow long wall time (vs. the 30s post-response waitUntil cap),
