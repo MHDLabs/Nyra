@@ -3,7 +3,7 @@
 ## P0 — Repository and deployment hygiene
 - [x] Align package binding metadata, development variables, Wrangler comments and current multi-model architecture.
 - [x] Consolidate CI and production deployment behind the exact verified commit.
-- [x] Preserve the destructive migration 23 preflight and add post-bootstrap confirmation for migrations 23–31.
+- [x] Preserve the destructive migration 23 preflight and add post-bootstrap confirmation for migrations 23–32.
 
 ## P1 — Persistent inbox
 - [x] Add forward-only D1 read-cursor migration.
