@@ -85,9 +85,28 @@ async function processChain(env: NyraEnv, ctx, messages) {
     return;
   }
 
+  let leaseLost = false;
+  let heartbeatPending: Promise<void> | null = null;
+  const heartbeatTimer = setInterval(() => {
+    if (heartbeatPending) return;
+    heartbeatPending = (async () => {
+      const renewed = await env.DB.prepare(
+        "UPDATE queue_conversation_locks SET lease_until=? WHERE conversation_key=? AND lock_token=? RETURNING lock_token"
+      ).bind(Math.floor(Date.now() / 1000) + 300, key, lockToken).first();
+      if (!renewed) leaseLost = true;
+    })().catch((error) => {
+      leaseLost = true;
+      console.error("Conversation lease heartbeat failed:", error instanceof Error ? error.message : String(error));
+    }).finally(() => { heartbeatPending = null; });
+  }, 60000);
+
   try {
     for (let i = 0; i < messages.length; i++) {
       const msg = messages[i];
+      if (leaseLost) {
+        for (let j = i; j < messages.length; j++) safeRetry(messages[j]);
+        return;
+      }
       // Refresh the lease between turns. AI streams are bounded; a crashed
       // consumer releases naturally after the 5-minute lease expires.
       const renewed = await env.DB.prepare(
@@ -146,6 +165,7 @@ async function processChain(env: NyraEnv, ctx, messages) {
         if (update.message) await processMessage(env, ctx, update.message);
         else if (update.edited_message) await processMessage(env, ctx, update.edited_message);
         else if (update.callback_query) await handleCallbackQuery(env, ctx, update.callback_query);
+        if (leaseLost) throw new Error("Conversation lease was lost during message processing.");
         await markHandled(env, update.update_id);
         await env.DB.prepare("UPDATE queue_pending_updates SET status=1, completed_at=? WHERE update_id=? AND status=0")
           .bind(Math.floor(Date.now() / 1000), update.update_id).run();
@@ -162,6 +182,8 @@ async function processChain(env: NyraEnv, ctx, messages) {
       }
     }
   } finally {
+    clearInterval(heartbeatTimer);
+    if (heartbeatPending) await heartbeatPending;
     try {
       await env.DB.prepare("DELETE FROM queue_conversation_locks WHERE conversation_key=? AND lock_token=?")
         .bind(key, lockToken).run();
