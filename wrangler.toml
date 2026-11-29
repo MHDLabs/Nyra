@@ -43,8 +43,10 @@ crons = ["*/5 * * * *"]
 # Required secrets (never commit actual values):
 #   TELEGRAM_BOT_TOKEN — Telegram bot token from @BotFather
 #   TELEGRAM_SECRET — random webhook secret; also the X-Setup-Secret header for /setup
-#   AI_API_KEY — central OpenAI-compatible API credential
-# AI_MODEL and AI_BASE_URL are plain Worker variables in [vars].
+#   NYRA_MODEL_ENCRYPTION_KEY — stable key for encrypted model-catalog provider credentials
+#   ADMIN_PANEL_PASSWORD — password for the standalone admin panel
+#   AI_API_KEY — legacy compatibility only; current provider keys live in the encrypted D1 model catalog
+# AI_MODEL and AI_BASE_URL remain legacy compatibility variables; the active model catalog is stored in D1.
 
 [vars]
 # REQUIRED — the second deploy-flow prompt: comma-separated numeric Telegram
@@ -91,7 +93,7 @@ max_batch_timeout = 1
 max_concurrency = 3
 dead_letter_queue = "nyra-updates-dlq"
 
-# Dead-letter queue for permanently failed updates (after 3 retries)
+# Dead-letter queue for permanently failed updates (after max_retries = 10 on the source queue).
 [[queues.producers]]
 binding = "NYRA_DLQ"
 queue = "nyra-updates-dlq"
