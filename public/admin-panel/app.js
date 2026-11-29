@@ -66,7 +66,7 @@
   async function showApp() {
     loginView.hidden = true;
     appView.hidden = false;
-    await Promise.all([loadStats(), loadInbox(), loadUsers(), loadGroups(), loadModels(), loadMaintenance()]);
+    await Promise.all([loadStats(), loadInbox(), loadUsers(), loadGroups(), loadModels(), loadMaintenance(), loadBroadcasts()]);
   }
 
   async function loadStats() {
@@ -358,26 +358,11 @@
     searchTimer = setTimeout(() => loadUsers($("user-search").value.trim()).catch(() => {}), 250);
   });
 
-  $("send-form").addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const target = $("send-target").value;
-    const text = $("send-text").value.trim();
-    $("send-result").textContent = "در حال ارسال...";
-    try {
-      const body = target === "all"
-        ? { all: true, text: text }
-        : { telegram_id: Number($("send-id").value), text: text };
-      const res = await api("/admin-api/send", { method: "POST", body: body });
-      $("send-result").textContent = target === "all"
-        ? ("ارسال شد: " + res.sent + " / ناموفق: " + res.failed)
-        : ("ارسال شد · message_id=" + res.message_id);
-    } catch (err) {
-      $("send-result").textContent = "خطا: " + (err.message || "send_failed");
-    }
-  });
+  $("send-form").addEventListener("submit",async(e)=>{e.preventDefault();const target=$("send-target").value,message=$("send-text").value.trim(),result=$("send-result");if(!message){result.textContent="متن پیام را وارد کن.";return;}result.textContent="در حال آماده‌سازی...";try{if(target==="campaign"){const created=await api("/admin-api/broadcasts",{method:"POST",body:{message,target_type:"all_users"}});const approved=confirm("این پیام برای "+created.preview_count+" کاربر غیرمسدود آماده شده. کمپین شروع شود؟");if(!approved){result.textContent="پیش‌نویس ذخیره شد؛ هنوز ارسال نشده است.";await loadBroadcasts();return;}const started=await api("/admin-api/broadcasts/"+encodeURIComponent(created.broadcast_id),{method:"POST"});result.textContent="کمپین شروع شد · مخاطب: "+started.total_count;await loadBroadcasts();}else{const sent=await api("/admin-api/send",{method:"POST",body:{telegram_id:Number($("send-id").value),text:message}});result.textContent="ارسال شد · message_id="+sent.message_id;}}catch(error){result.textContent="خطا: "+(error.message||"send_failed");}});
+  async function loadBroadcasts(){const host=$("campaign-list");if(!host)return;try{const data=await api("/admin-api/broadcasts");host.innerHTML="<h3>کمپین‌های اخیر</h3>";(data.broadcasts||[]).forEach(item=>{const card=document.createElement("div");card.className="campaign-card";card.innerHTML="<strong>"+escapeHtml(item.status)+" · "+escapeHtml(item.target_type)+"</strong><p>"+escapeHtml(item.message)+"</p><small>"+Number(item.sent_count||0)+" ارسال · "+Number(item.failed_count||0)+" ناموفق · "+Number(item.total_count||0)+" مخاطب</small>";if(["running","paused","draft"].includes(item.status)){const actions=document.createElement("div");actions.className="actions";const button=document.createElement("button");button.className="btn";button.textContent=item.status==="running"?"مکث":"ادامه";button.addEventListener("click",async()=>{await api("/admin-api/broadcasts/"+encodeURIComponent(item.broadcast_id),{method:"PATCH",body:{action:item.status==="running"?"pause":"resume"}});await loadBroadcasts();});actions.appendChild(button);const cancel=document.createElement("button");cancel.className="btn danger";cancel.textContent="لغو";cancel.addEventListener("click",async()=>{if(confirm("کمپین لغو شود؟")){await api("/admin-api/broadcasts/"+encodeURIComponent(item.broadcast_id),{method:"PATCH",body:{action:"cancel"}});await loadBroadcasts();}});actions.appendChild(cancel);card.appendChild(actions);}host.appendChild(card);});}catch(error){host.textContent="تاریخچه کمپین‌ها در دسترس نیست: "+error.message;}}
 
   $("send-target").addEventListener("change", () => {
-    $("send-id").style.display = $("send-target").value === "all" ? "none" : "block";
+    $("send-id").style.display = $("send-target").value === "one" ? "block" : "none";
   });
 
   // Session bootstrap

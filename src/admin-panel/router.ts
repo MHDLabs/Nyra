@@ -16,6 +16,7 @@ import { checkMemoryRate, isAdmin } from "../utils.js";
 import { ensureSchema } from "../db/schema.js";
 import { getAdminModelList, createCustomModel, updateModelAdmin, setModelApiKey, setDefaultModel, deleteCustomModel } from "../providers/registry.js";
 import { isMaintenanceMode, setMaintenanceMode } from "../db/maintenance.js";
+import { createBroadcast, calculateBroadcastTargets, startBroadcast, pauseBroadcast, resumeBroadcast, cancelBroadcast, listBroadcasts } from "../broadcast.js";
 
 function panelHtmlResponse(html) {
   return new Response(html, {
@@ -198,6 +199,13 @@ export async function routeAdminPanel(env, ctx, request, pathname) {
     }catch(error){console.error("admin inbox conversation failed:",error instanceof Error?error.message:String(error));return json(500,{error:"conversation_unavailable"});}
   }
 
+  // Durable broadcast campaigns: create a draft, preview recipient count, then explicitly start.
+  if(path==="/admin-api/broadcasts"&&request.method==="GET"){try{await ensureSchema(env);const page=Math.min(Math.max(Number(url.searchParams.get("page"))||0,0),1000);return json(200,await listBroadcasts(env,page,20));}catch{return json(500,{error:"broadcasts_unavailable"});}}
+  if(path==="/admin-api/broadcasts"&&request.method==="POST"){let body;try{body=await request.json();}catch{return json(400,{error:"invalid_json"});}const message=String(body.message||"").trim(),targetType=String(body.target_type||"");if(!message||message.length>4000)return json(400,{error:"invalid_message"});if(!["all_users","active_users","all_chats"].includes(targetType))return json(400,{error:"invalid_target"});try{await ensureSchema(env);const adminId=Number(String(env.ADMIN_IDS||"").split(",")[0].trim());const created=await createBroadcast(env,adminId,message,targetType,null);const targets=await calculateBroadcastTargets(env,targetType,null);return json(201,{ok:true,broadcast_id:created.broadcastId,preview_count:targets.length});}catch(error){return json(400,{error:error instanceof Error?error.message:"broadcast_create_failed"});}}
+  const broadcastMatch=path.match(/^\\/admin-api\\/broadcasts\\/([A-Za-z0-9_-]{1,64})$/);
+  if(broadcastMatch&&request.method==="POST"){try{await ensureSchema(env);const adminId=Number(String(env.ADMIN_IDS||"").split(",")[0].trim());const result=await startBroadcast(env,ctx,broadcastMatch[1],adminId);return json(202,{ok:true,total_count:result.totalCount});}catch(error){return json(400,{error:error instanceof Error?error.message:"broadcast_start_failed"});}}
+  if(broadcastMatch&&request.method==="PATCH"){let body;try{body=await request.json();}catch{return json(400,{error:"invalid_json"});}try{const adminId=Number(String(env.ADMIN_IDS||"").split(",")[0].trim());let result;if(body.action==="pause")result=await pauseBroadcast(env,broadcastMatch[1],adminId);else if(body.action==="resume")result=await resumeBroadcast(env,ctx,broadcastMatch[1],adminId);else if(body.action==="cancel")result=await cancelBroadcast(env,broadcastMatch[1],adminId);else return json(400,{error:"invalid_action"});return json(200,{ok:true,...result});}catch(error){return json(400,{error:error instanceof Error?error.message:"broadcast_update_failed"});}}
+
   // GET /admin-api/users
   if (path === "/admin-api/users" && request.method === "GET") {
     const rows = await listPrivateChatUsers(env, {
@@ -335,30 +343,7 @@ export async function routeAdminPanel(env, ctx, request, pathname) {
     if (!text || text.length > 4000) return json(400, { error: "invalid_text" });
 
     try {
-      if (body.all === true) {
-        // shortcut: sync fan-out capped at 50 for free-plan CPU; upgrade: reuse broadcast.js jobs
-        const res = await env.DB.prepare(
-          "SELECT telegram_id FROM users WHERE telegram_id NOT IN (SELECT telegram_id FROM blocked_users) LIMIT 50"
-        ).all();
-        const ids = (res.results || []).map(function (r) { return r.telegram_id; });
-        let sent = 0, failed = 0;
-        for (let i = 0; i < ids.length; i++) {
-          const r = await sendMessageReturn(env, ids[i], text, { parse_mode: body.parse_mode || undefined });
-          if (r && r.ok) {
-            sent++;
-            ctx.waitUntil(logChatMessage(env, {
-              chat_id: ids[i], chat_type: "private", message_id: r.result && r.result.message_id,
-              user_id: null, role: "assistant", content: text, created_at: now()
-            }));
-          } else {
-            failed++;
-            if (r && r.parameters && r.parameters.retry_after) {
-              await new Promise(function (resolve) { setTimeout(resolve, Math.min(Number(r.parameters.retry_after) || 1, 5) * 1000); });
-            }
-          }
-        }
-        return json(200, { ok: true, sent: sent, failed: failed, total: ids.length, capped: true });
-      }
+      if (body.all === true) return json(400, { error: "use_broadcast_campaign" });
 
       const target = body.telegram_id != null ? Number(body.telegram_id)
         : body.chat_id != null ? Number(body.chat_id) : NaN;
