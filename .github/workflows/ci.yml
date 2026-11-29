@@ -75,6 +75,22 @@ jobs:
             exit 1
           fi
 
+      - name: Verify production D1 migration baseline (read-only)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          ./node_modules/.bin/wrangler d1 execute nyra --remote \
+            --command "SELECT COUNT(*) AS applied_count FROM schema_migrations WHERE id BETWEEN 23 AND 28;" \
+            --json > /tmp/nyra-d1-migration-preflight.json
+          if ! jq -e '.. | objects | select(.applied_count? == 6)' /tmp/nyra-d1-migration-preflight.json >/dev/null; then
+            echo "::error::Production D1 does not report all migrations 23-28 as applied. Deployment is blocked; inspect migration state and validate destructive migration 23 before proceeding."
+            cat /tmp/nyra-d1-migration-preflight.json
+            exit 1
+          fi
+          echo "Production D1 migration baseline 23-28 is present."
+
       - name: Deploy exact verified commit
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
