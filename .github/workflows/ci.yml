@@ -137,12 +137,10 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           set -euo pipefail
-          ./node_modules/.bin/wrangler d1 execute nyra --remote \\
-            --command "SELECT COUNT(*) AS applied_count FROM schema_migrations WHERE id BETWEEN 23 AND 32;" \\
-            --json > /tmp/nyra-d1-migration-postflight.json
+          ./node_modules/.bin/wrangler d1 execute nyra --remote --command "SELECT COUNT(*) AS applied_count FROM schema_migrations WHERE id BETWEEN 23 AND 32;" --json > /tmp/nyra-d1-migration-postflight.json
           if ! jq -e '.. | objects | select(.applied_count? == 10)' /tmp/nyra-d1-migration-postflight.json >/dev/null; then
             echo "::error::Production Worker is live but D1 migrations 23-32 are not all recorded."
             cat /tmp/nyra-d1-migration-postflight.json
             exit 1
           fi
-          echo "Production D1 migrations 23-31 are confirmed."
+          echo "Production D1 migrations 23-32 are confirmed."
