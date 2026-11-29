@@ -118,7 +118,7 @@ jobs:
           set -euo pipefail
           EXPECTED_SHA="${GITHUB_SHA:0:7}"
           for attempt in $(seq 1 12); do
-            STATUS="$(curl -fsS --max-time 30 "https://nyra.mhdlabs.workers.dev/status" || true)"
+            STATUS="$(curl -fsS --max-time 30 "https://nyra.mhdlabs.workers.dev/status?build_check=${GITHUB_SHA}-${attempt}" || true)"
             printf '%s\\n' "$STATUS"
             BUILD_LINE="$(printf '%s\\n' "$STATUS" | grep '^Build:' || true)"
             if printf '%s\\n' "$BUILD_LINE" | grep -Fq "$EXPECTED_SHA"; then

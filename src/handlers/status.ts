@@ -169,5 +169,5 @@ export async function handleStatus(
       ? "Send /start to the bot in Telegram."
       : "Admin commands are disabled until ADMIN_IDS is set."
   ].join("\n");
-  return new Response(body, { status: 200, headers: { "Content-Type": "text/plain; charset=utf-8" } });
+  return new Response(body, { status: 200, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store, no-cache, must-revalidate" } });
 }
