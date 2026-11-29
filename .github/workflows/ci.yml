@@ -123,3 +123,20 @@ jobs:
           done
           echo "::error::The live Worker did not report the expected commit ${EXPECTED_SHA} after 12 checks."
           exit 1
+
+
+      - name: Verify forward migrations after Worker bootstrap
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          ./node_modules/.bin/wrangler d1 execute nyra --remote \\
+            --command "SELECT COUNT(*) AS applied_count FROM schema_migrations WHERE id BETWEEN 23 AND 31;" \\
+            --json > /tmp/nyra-d1-migration-postflight.json
+          if ! jq -e '.. | objects | select(.applied_count? == 9)' /tmp/nyra-d1-migration-postflight.json >/dev/null; then
+            echo "::error::Production Worker is live but D1 migrations 23-31 are not all recorded."
+            cat /tmp/nyra-d1-migration-postflight.json
+            exit 1
+          fi
+          echo "Production D1 migrations 23-31 are confirmed."

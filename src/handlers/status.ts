@@ -3,7 +3,7 @@ import type { NyraEnv } from "../../types/env.js";
 import type { AdminIdResult } from "../utils/admin.js";
 import { checkMemoryRate } from "../utils.js";
 import { ensureWebhook, restoreDefaultMenuButton, tg } from "../telegram.js";
-import { maybeInitSchema } from "../db.js";
+import { ensureSchema } from "../db.js";
 import { getBuildInfo, checkUpstreamUpdate, UPSTREAM_REPO, UPSTREAM_BRANCH } from "../version.js";
 import { getWebhookSecret } from "../crypto.js";
 
@@ -21,7 +21,11 @@ export async function handleStatus(
   if (!checkMemoryRate("status:" + clientIp, 30, 60000)) {
     return new Response("Too Many Requests", { status: 429 });
   }
-  await maybeInitSchema(env);
+  try { await ensureSchema(env); }
+  catch (error) {
+    console.error("Status schema bootstrap failed:", error instanceof Error ? error.message : String(error));
+    return new Response("Schema Unavailable", { status: 503 });
+  }
   const origin = new URL(request.url).origin;
   const hook = await ensureWebhook(env, origin);
   await restoreDefaultMenuButton(env);
