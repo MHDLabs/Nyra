@@ -26,7 +26,7 @@
 - [x] Reject private/local provider IPs, non-HTTPS destinations and redirects.
 - [x] Retry DLQ persistence failures instead of acknowledging and dropping the failed message.
 - [x] Make manual DLQ replay claimable and restore the queue ordering row before re-enqueue.
-- [ ] Finish a complete queue lease/renewal and pending-update race audit.
+- [x] Add periodic D1 lease heartbeats, per-turn renewal, retry-on-lease-loss, and pending-update cleanup review.
 - [ ] Close the DNS-rebinding gap for custom provider hostnames; Worker-side URL checks cannot prove the resolved IP stays public.
 - [ ] Review public ADMIN_IDS configuration privacy and migrate it without risking production admin lockout.
 
