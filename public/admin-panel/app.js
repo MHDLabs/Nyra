@@ -72,7 +72,9 @@
   async function loadStats() {
     try {
       const s = await api("/admin-api/stats");
-      statsEl.textContent = "کاربران " + s.users + " · لاگ " + s.chat_logs + " · مدل مرکزی " + (s.ai_model || "پیکربندی‌نشده");
+      statsEl.textContent = "کاربر " + s.users + " · گفتگو " + s.conversations + " · مدل " + (s.ai_model || "تنظیم‌نشده");
+      const host=$("dashboard-grid");if(host){const metrics=[["کاربران",s.users,"👤"],["گفتگوها",s.conversations,"◉"],["خوانده‌نشده",s.unread,"✉"],["صف پردازش",s.pending_updates,"⌁"],["خطاهای DLQ",s.failed_updates,"⚠"],["گروه‌های فعال",s.active_groups,"◎"]];host.innerHTML="";metrics.forEach(([label,value,icon])=>{const card=document.createElement("div");card.className="metric-card";const glyph=document.createElement("span");glyph.className="metric-icon";glyph.textContent=icon;const name=document.createElement("span");name.textContent=label;const number=document.createElement("strong");number.textContent=Number(value||0).toLocaleString("fa-IR");card.append(glyph,name,number);host.appendChild(card);});}
+      if($("dashboard-model"))$("dashboard-model").textContent=s.ai_model||"مدل مرکزی پیکربندی نشده";if($("dashboard-schema"))$("dashboard-schema").textContent="Migration "+String(s.schema_version||0);
     } catch (e) {
       statsEl.textContent = "";
     }

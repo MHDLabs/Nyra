@@ -409,13 +409,13 @@ export async function routeAdminPanel(env, ctx, request, pathname) {
       const logs = await env.DB.prepare("SELECT COUNT(*) AS c FROM chat_logs").first();
       const models = await getAdminModelList(env);
       const defaultModel = models.find((item) => item.enabled && item.is_default && item.has_api_key);
-      return json(200, {
-        users: users && users.c || 0,
-        chat_logs: logs && logs.c || 0,
-        ai_model: defaultModel ? defaultModel.label : null,
-        ai_configured: !!defaultModel,
-        configured_models: models.filter((item) => item.enabled && item.has_api_key).length
-      });
+      const conversations = await env.DB.prepare("SELECT COUNT(DISTINCT chat_id) AS c FROM chat_logs").first();
+      const unread = await env.DB.prepare("SELECT COUNT(*) AS c FROM chat_logs cl LEFT JOIN inbox_read_cursors rc ON rc.chat_id=cl.chat_id WHERE cl.role='user' AND cl.id>COALESCE(rc.last_read_log_id,0)").first();
+      const pending = await env.DB.prepare("SELECT COUNT(*) AS c FROM queue_pending_updates WHERE status=0").first();
+      const failed = await env.DB.prepare("SELECT COUNT(*) AS c FROM failed_updates WHERE replayed_at IS NULL").first();
+      const groups = await env.DB.prepare("SELECT COUNT(*) AS c FROM chats WHERE chat_type IN ('group','supergroup') AND enabled=1").first();
+      const migration = await env.DB.prepare("SELECT MAX(id) AS version FROM schema_migrations").first();
+      return json(200, { users:users&&users.c||0, chat_logs:logs&&logs.c||0, conversations:conversations&&conversations.c||0, unread:unread&&unread.c||0, pending_updates:pending&&pending.c||0, failed_updates:failed&&failed.c||0, active_groups:groups&&groups.c||0, schema_version:migration&&migration.version||0, ai_model:defaultModel?defaultModel.label:null, ai_configured:!!defaultModel, configured_models:models.filter((item)=>item.enabled&&item.has_api_key).length });
     } catch (e) {
       return json(500, { error: e.message });
     }
