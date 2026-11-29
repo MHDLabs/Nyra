@@ -1,136 +1,90 @@
-# Nyra Simplification — Product Scope
+# Nyra — Current Product Scope
 
 **Owner:** MHDLabs  
-**Status:** Implementation completed on `refactor/full-product-simplification`; PR #132 is under final CI-backed review and has not been merged or deployed.  
+**Status:** Current architecture as of 2026-11-29  
 **Principle:** Keep it simple.
 
-This document records the agreed product scope and the implementation delivered in PR #132. The working branch contains the runtime removals, central AI configuration, migration 23, tests, and documentation changes. It remains isolated from `main`; production deployment and live D1 migration are intentionally not part of this PR.
+This document describes the current implementation direction. The 2026-11-18 simplification and PR #132 are historical milestones; PR #132 was merged on 2026-11-23. Subsequent commits restored a deliberately scoped administrator-managed model catalog. Do not interpret the earlier simplification text as the current single-model architecture.
 
 ## 1. Product shape
 
-Nyra is a Telegram-first AI assistant running as a Cloudflare Worker. Telegram is the user interface. A separate password-protected web admin panel remains for operators.
+Nyra is a Telegram-first AI assistant running on Cloudflare Workers. Telegram is the primary user interface. A separate password-protected web admin panel remains available at `/admin-panel`.
 
-The target AI architecture has exactly one centrally configured OpenAI-compatible endpoint, one API key, and one model. Every permitted user uses that same connection.
+The runtime uses TypeScript, Cloudflare Workers, D1, KV, Queues, Telegram Bot API, and static admin assets.
 
-### Central AI configuration
+## 2. Current AI architecture
 
-Use Worker configuration, not per-user D1 records:
+The current implementation provides an administrator-managed model catalog:
 
-- AI_BASE_URL — OpenAI-compatible API base URL. Use the official OpenAI endpoint as the default when omitted.
-- AI_MODEL — the single model identifier.
-- AI_API_KEY — Cloudflare Worker secret; never expose it to Telegram users, web UI, logs, or API responses.
-- AI_SUPPORTS_VISION — optional explicit operator opt-in; leave disabled unless the selected model and endpoint accept image input.
+- Models are stored in D1 in `ai_models`.
+- Users can select an enabled model that is marked user-selectable.
+- Provider API keys are encrypted at rest using AES-GCM and `NYRA_MODEL_ENCRYPTION_KEY`.
+- Admin APIs expose provider-key presence metadata only; actual keys are write-only.
+- Cloudflare models use the native Workers AI binding through `env.AI.run()`.
+- The built-in Groq Qwen model is the default configuration.
+- Cloudflare Qwen is the specific fallback for eligible Groq HTTP 429 failures, and fallback must not occur after partial user-visible output.
+- Cloudflare GLM may be configured as an additional built-in model according to the model registry.
 
-All users share the operator's provider account and its costs. Keep normal per-user and per-chat rate limits and existing usage accounting where practical. Do not build another quota product to compensate for deleting BYOK.
+Do not revert this architecture to the obsolete single centrally configured endpoint described in early PR #132 documents.
 
-Only the OpenAI-compatible chat API is supported. One configured model is used for all requests. A bounded retry against that same endpoint/model may disable unsupported tool calling for the current request; it must never switch to another model, connection, provider, or route.
-
-## 2. Remove completely
-
-Remove implementation, user flows, configuration, tests, documentation, and obsolete database state for the following:
-
-1. **Reminder system** — natural-language parser, delivery scheduler, reminder commands, reminder tables, and reminder-specific cron work.
-2. **Voice features** — incoming voice transcription (STT), outgoing speech (TTS), voice adapters, Groq voice secrets/configuration, transcript storage, and related commands or UI. Voice notes should receive a short, clear unsupported-feature reply rather than being silently misinterpreted as text.
-3. **Telegram Mini App** — Mini App frontend, Mini App router/API, Mini App-only types, build/configuration remnants, Telegram web-app menu button, and Mini App-only settings and tests.
-4. **Per-user API keys / BYOK** — user connection setup, editing and deletion flows, encrypted user provider credentials, user defaults for provider connections, and associated UI/commands.
-5. **Anthropic Messages API** — Anthropic adapter, provider selection, Anthropic-specific request/response types, tests, settings, and documentation.
-6. **Multiple models and Route Management** — connection collections, model discovery/listing, route builder, route model/token tables, model rotation, token rotation, per-chat model selection, fast-model selection, and cross-model fallback.
-7. **Shared Service mode** — opt-in shared-model provisioning and its separate quota/settings surface. The central model is the default architecture, not an optional shared mode.
-8. **Orphaned automations** — schedules and proactive check-ins, including their Mini App-only settings, database state, scheduled delivery code, and tests. These are retired with the Mini App; do not replace them with a second automation UI.
-
-Do not retain disabled/dead adapters merely for hypothetical future use.
+Do not reintroduce user-owned BYOK credentials, Anthropic Messages API, model route builders, token rotation, or cross-model routing beyond the explicitly implemented fallback.
 
 ## 3. Preserve
 
 ### Telegram experience
 
-Keep the core Telegram bot and its existing useful commands, onboarding, bilingual Persian/English messaging, inline keyboards, and private/group conversation behavior.
+Preserve the core Telegram bot, onboarding, Persian/English messaging, inline interactions, private/group behavior, streaming responses, conversation context, memory controls, personalities, and supported tools.
 
-Keep, where already implemented and tested:
+### Web admin panel
 
-- AI chat and streaming Telegram replies
-- Persistent per-user conversation context and memory controls
-- Personalities and custom instructions
-- Built-in web search and web fetch tools
-- Image input and vision, provided the one configured model supports it; otherwise reply clearly that image understanding is unavailable
-- Group activation through mentions/replies/triggers and existing guest-mode behavior
-- Message formatting, chunking, and Telegram-safe rendering
-- User usage statistics and existing rate limits
+Preserve the separate admin panel and its API/assets. Current capabilities include authentication, user and group administration, conversation history, model/provider administration, maintenance mode, and message sending. Extend existing functionality rather than replacing it with a new frontend framework without a demonstrated need.
 
-Do not introduce replacement UI for removed features unless explicitly requested.
+### Operational architecture
 
-### Web admin panel — must remain
+Preserve D1, KV, Queues, webhook validation, per-conversation ordering, duplicate-update recovery, status endpoint, scheduled health/schema checks, and dead-letter queue handling.
 
-The web admin panel is separate from the Mini App and is a required retained product surface.
+## 4. Retired features
 
-Preserve:
+Do not reintroduce the retired Telegram Mini App, reminders, voice transcription, text-to-speech, schedules, proactive check-ins, Shared Service mode, user-owned provider credentials, Anthropic Messages API, or the former model-route management product.
 
-- /admin-panel and /admin-api/*
-- src/admin-panel/
-- public/admin-panel/**
-- The authentication/session mechanism and its secret configuration
-- User and group administration, block/unblock, relevant usage/system statistics, chat inspection, and broadcast capabilities that currently work
-- The Cloudflare Assets binding and routing required to serve the panel
+Historical migrations remain immutable. New schema changes must use forward-only migrations.
 
-Remove Mini App routes and files without removing the web admin panel. Do not delete the public/ asset layer if the admin panel still depends on it. Remove only the Mini App-specific assets under public/.
+## 5. Security and data boundaries
 
-The old model-management screen must not continue to expose multiple providers or routes. Keep only a minimal, sanitized display of the configured model if the panel already needs to show AI status; never display the API key. AI credentials are configured through Worker environment variables/secrets, not stored or edited in the web panel.
+- Never expose API keys in browser responses, Telegram messages, logs, queue payloads, or commits.
+- Keep provider credentials encrypted at rest.
+- Validate untrusted Telegram and HTTP input.
+- Use parameterized D1 statements.
+- Preserve chat history, user profiles, memory, groups, and model settings.
+- Treat destructive migrations as production-sensitive operations and verify their applied state before rollout.
+- Never reset or wipe production D1 as part of routine development.
 
-### Platform and operations
+## 6. Admin panel direction
 
-Keep the Cloudflare Worker runtime, Telegram webhook, D1, KV, Queues, status endpoint, webhook self-healing, DLQ inspection/replay, secret redaction, rate limiting, admin authorization, and deploy/CI workflow unless a specific dependency becomes unnecessary.
+The admin panel should remain lightweight and static unless a framework is justified by concrete complexity.
 
-Keep the Telegram admin commands and operational tools that do not exist solely for removed features.
+Priorities for future improvement:
 
-## 4. Data and migration rules
+1. Persistent unread conversation inbox backed by D1.
+2. Accurate dashboard metrics backed by real data.
+3. Practical user and group management.
+4. Safe model/provider management with write-only keys.
+5. Durable broadcast campaign management using the existing broadcast module.
+6. Useful operational diagnostics and maintenance controls.
+7. Responsive, accessible, dark-first liquid-glass visual design.
 
-Preserve all unrelated user and operational data, especially:
+Do not ship decorative controls without working backend behavior. Do not invent metrics or imply provider/queue health without evidence.
 
-- User and chat identities/profiles
-- Conversation history and chat archives
-- User memories and personalization that remain supported
-- Group settings, triggers, and guest-mode state
-- Admin allowlists, blocklists, and broadcast history where still used
-- Usage and rate-limit data where still meaningful
+## 7. CI/CD and release policy
 
-Only retire data belonging to removed features: per-user provider credentials and connection metadata, routes, reminders, voice transcripts, Mini App-only settings, schedules, and proactive-check-in state.
+GitHub Actions must run typechecking, the complete test suite, and Wrangler dry-run for pull requests and relevant branch pushes.
 
-Use forward-only, versioned D1 migrations. Migration 23 removes only state owned by retired features: provider connection/credential and routing tables, reminder/voice/schedule/proactive tables, related user columns, and explicitly listed obsolete app settings. It leaves core users, conversations, messages, groups, memories, custom instructions, broadcasts, chat logs, admin records, and usage data untouched. The migration is tested against a legacy-shaped in-memory SQLite database and regression tests verify core row counts and the post-migration admin chat query. Historical migrations remain immutable. Before applying migration 23 to a live D1 database, take a backup and confirm that retaining historical BYOK credentials or reminder/voice/automation records is not required; those retired-feature records are intentionally deleted. No live database has been inspected or changed by this PR. The local SQLite migration tests and Wrangler dry-run do not prove remote D1 migration compatibility; validate migration 23 against a staging D1 copy before production rollout, because D1 is compatible with most but not all SQLite syntax.
+Production deployment must depend on successful verification of the exact commit and must run only after a push to `main`. Pull requests and feature branches must never deploy production.
 
-Remove ENCRYPTION_KEY only after proving that no retained data or runtime feature still depends on it. Remove Groq voice secrets and obsolete provider settings after their references are gone. Never log or print secret values.
+Production database migration safety must be considered separately from Worker deployment. A successful Worker deploy does not prove every D1 migration has been applied.
 
-## 5. Keep the implementation small
+## 8. Documentation and acceptance
 
-- Prefer one small OpenAI-compatible provider path over a generic provider framework.
-- Prefer environment configuration over a new settings database or provider-management UI.
-- Do not add dependencies or frameworks for the removed surfaces.
-- Avoid compatibility shims for features that are explicitly retired, except where a safe one-time data migration requires them.
-- Keep existing D1, Queue, and Telegram boundaries unless the code audit proves a component is no longer needed.
-- Keep the web admin panel isolated from Telegram chat logic and Mini App code.
+Keep `AGENTS.md`, this scope, the constitution, configuration docs, READMEs, and migration comments aligned with actual source behavior.
 
-## Telegram input handling
-
-- Telegram text and source-code attachments are supported up to 512 KiB and 50,000 characters. Binary files and obvious secret-bearing filenames/extensions (such as `.env`, private keys and certificates) are rejected.
-- File bodies are added only to the active model request. Persistent thread history and admin chat logs retain a compact attachment summary rather than copying the full file contents into D1.
-- Photo albums are collected durably in D1 and processed as one AI turn, with a maximum of 10 images and a 16 MiB aggregate download budget. Image analysis remains subject to the operator's existing `AI_SUPPORTS_VISION` setting.
-- Album staging rows are cleaned after successful processing and stale rows are purged by scheduled maintenance. Queue retries and the failed-update replay path support internal album-flush messages.
-
-## 6. Acceptance criteria
-
-The implementation is ready for review when all of the following are true:
-
-- Every user uses exactly one centrally configured OpenAI-compatible endpoint and model.
-- No user can add, store, select, or route their own API key or model.
-- No Anthropic adapter or Messages API path remains.
-- No multi-model, route, model-discovery, token-rotation, or cross-model fallback code remains.
-- Reminder, voice STT/TTS, Mini App, schedules, and proactive-check-in surfaces are removed, including orphaned tests and configuration.
-- /admin-panel and /admin-api/* still work; public/admin-panel/** and the required Assets binding remain.
-- Existing chat history, memory, user/group profiles, and unrelated admin data survive migrations.
-- No secret is exposed in logs, HTML, JSON responses, or client-side assets.
-- Documentation in README.md, README.fa.md, AGENTS.md, and Spec Kit matches the shipped implementation.
-- Relevant tests, full test suite, all typechecks, and Wrangler dry-run pass.
-- No production deployment or destructive live-data operation is performed.
-
-## 7. Explicitly out of scope
-
-Do not redesign the visual style of the web admin panel, rewrite the bot personality system, introduce a new frontend framework, replace Cloudflare services, add new providers, or build new automation features as part of this simplification.
+A feature is complete only when its backend behavior, UI, tests, documentation, security, and operational implications are addressed.
