@@ -39,7 +39,7 @@ function fakeEnv(rows) {
             return { results: store.slice(offset, offset + limit) };
           },
           async run() {
-            if (sql.indexOf("INSERT INTO queue_pending_updates") !== -1) { const [updateId,key,status,receivedAt]=this._args; pending.set(updateId,{conversation_key:key,status,received_at:receivedAt}); }
+            if (sql.indexOf("INSERT INTO queue_pending_updates") !== -1) { const [updateId,key,receivedAt]=this._args; pending.set(updateId,{conversation_key:key,status:0,received_at:receivedAt}); }
             if (sql.indexOf("UPDATE queue_pending_updates SET status=2") !== -1) { const [ts,id]=this._args; if(pending.has(id))Object.assign(pending.get(id),{status:2,completed_at:ts}); }
             if (sql.indexOf("UPDATE failed_updates SET replay_claimed_at=NULL") !== -1) { const [id]=this._args;store.forEach(r=>{if(r.id===id)r.replay_claimed_at=null;}); }
             if (sql.indexOf("UPDATE failed_updates SET replayed_at") !== -1) {
