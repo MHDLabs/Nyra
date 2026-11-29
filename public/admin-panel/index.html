@@ -47,6 +47,7 @@
     </header>
 
     <main class="layout">
+      <section id="tab-inbox" class="tab active"><div class="panel list-panel"><div class="panel-head"><h2>صندوق گفتگوها</h2><button type="button" class="btn ghost" id="inbox-refresh">↻</button></div><input type="search" id="inbox-search" placeholder="جستجوی گفتگو یا شناسه..." /><div class="inbox-summary" id="inbox-summary">در حال دریافت گفتگوها...</div><div id="inbox-list" class="list"></div></div><div class="panel detail-panel" id="inbox-detail"><div class="empty-state"><span>✦</span><h2>مرکز گفتگوها</h2><p>برای مشاهده پیام‌ها، یک گفتگو را باز کن.</p></div></div></section>
       <section id="tab-users" class="tab active">
         <div class="panel list-panel">
           <div class="panel-head"><h2>کاربران</h2></div>
@@ -113,7 +114,8 @@
     </main>
 
     <nav class="bottom-nav" id="bottom-nav">
-      <button type="button" data-tab="users" class="active"><span class="ico">👤</span>کاربران</button>
+      <button type="button" data-tab="inbox" class="active"><span class="ico">◉</span>Inbox</button>
+      <button type="button" data-tab="users"><span class="ico">👤</span>کاربران</button>
       <button type="button" data-tab="groups"><span class="ico">👥</span>گروه‌ها</button>
       <button type="button" data-tab="broadcast"><span class="ico">✈</span>ارسال</button>
       <button type="button" data-tab="models"><span class="ico">🤖</span>مدل‌ها</button>
