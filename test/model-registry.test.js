@@ -186,3 +186,13 @@ test("the current global default cannot be deleted while it is active", async ()
   await assert.rejects(deleteCustomModel(env, "groq_qwen38"), /different default model/);
   assert.equal(rows.length, 1);
 });
+
+
+test("custom provider URLs reject private, loopback and non-HTTPS destinations", async () => {
+  const { validateModelBaseUrl } = await import("../src/providers/registry.js");
+  for (const url of ["http://example.com/v1", "https://127.0.0.1/v1", "https://10.0.0.2/v1", "https://169.254.169.254/latest/meta-data", "https://192.168.1.5/v1", "https://router.local/v1", "https://service.internal/v1", "https://example.com:8443/v1"]) {
+    assert.throws(() => validateModelBaseUrl(url), /HTTPS|Private|reserved|default HTTPS/);
+  }
+  assert.equal(validateModelBaseUrl("https://api.example.com/v1"), "https://api.example.com/v1");
+  assert.equal(validateModelBaseUrl("http://localhost:8787/v1"), "http://localhost:8787/v1");
+});

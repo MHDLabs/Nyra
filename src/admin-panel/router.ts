@@ -64,11 +64,46 @@ export async function routeAdminPanel(env, ctx, request, pathname) {
     return new Response("Not Found", { status: 404 });
   }
 
+  // Same-origin mutation guard and a hard JSON body bound for every write endpoint.
+  if (["POST", "PATCH", "PUT", "DELETE"].includes(request.method)) {
+    const origin = request.headers.get("Origin");
+    const fetchSite = request.headers.get("Sec-Fetch-Site");
+    if ((origin && origin !== url.origin) || fetchSite === "cross-site") return json(403, { error: "cross_origin_request" });
+    const declared = Number(request.headers.get("Content-Length") || 0);
+    if (declared > 16384) return json(413, { error: "request_too_large" });
+    if (request.body) {
+      const reader = request.clone().body?.getReader();
+      if (reader) {
+        let size = 0;
+        while (true) {
+          const chunk = await reader.read();
+          if (chunk.done) break;
+          size += chunk.value.byteLength;
+          if (size > 16384) { try { await reader.cancel(); } catch {} return json(413, { error: "request_too_large" }); }
+        }
+      }
+    }
+  }
+
   // Auth endpoints
   if (path === "/admin-api/login" && request.method === "POST") {
     if (!isPanelConfigured(env)) return json(503, { error: "ADMIN_PANEL_PASSWORD is not configured" });
     const ip = request.headers.get("CF-Connecting-IP") || "unknown";
-    if (!checkMemoryRate("admin_login:" + ip, 5, 60000)) return json(429, { error: "rate_limited" });
+    try {
+      await ensureSchema(env);
+      const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(ip));
+      const ipHash = Array.from(new Uint8Array(digest)).map((byte) => byte.toString(16).padStart(2, "0")).join("");
+      const nowMs = Date.now();
+      const rate = await env.DB.prepare(
+        "INSERT INTO admin_login_limits (ip_hash, window_started_at, attempts) VALUES (?, ?, 1) " +
+        "ON CONFLICT(ip_hash) DO UPDATE SET attempts=CASE WHEN admin_login_limits.window_started_at<=? THEN 1 ELSE admin_login_limits.attempts+1 END, " +
+        "window_started_at=CASE WHEN admin_login_limits.window_started_at<=? THEN excluded.window_started_at ELSE admin_login_limits.window_started_at END RETURNING attempts"
+      ).bind(ipHash, nowMs, nowMs - 60000, nowMs - 60000).first();
+      if (!rate || Number(rate.attempts) > 5) return json(429, { error: "rate_limited" });
+    } catch (error) {
+      console.error("admin login rate limit unavailable:", error instanceof Error ? error.message : String(error));
+      return json(503, { error: "login_protection_unavailable" });
+    }
     let body;
     try { body = await request.json(); } catch (e) { return json(400, { error: "invalid_json" }); }
     if (!verifyPassword(env, body && body.password)) return json(401, { error: "invalid_password" });

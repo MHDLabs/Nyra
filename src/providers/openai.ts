@@ -44,8 +44,11 @@ export async function generateOpenAICompatible(config, apiKey, messages, options
     method: "POST",
     headers: buildProviderHeaders(apiKey, baseUrl),
     body: JSON.stringify(body),
-    cache: "no-store"
+    cache: "no-store",
+    redirect: "manual"
   }, timeoutMs);
+  if (resp.status >= 300 && resp.status < 400) { const error: any = new Error("Provider redirects are not allowed."); error.category = "invalid_configuration"; throw error; }
+  if (resp.status >= 300 && resp.status < 400) { const error: any = new Error("Provider redirects are not allowed."); error.category = "invalid_configuration"; throw error; }
   if (!resp.ok) throw await parseProviderError(resp);
   let data;
   try { data = await resp.json(); }
