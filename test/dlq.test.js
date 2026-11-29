@@ -9,10 +9,11 @@ import { listFailedUpdates, replayFailedUpdate } from "../src/dlq.js";
 function fakeEnv(rows) {
   const store = (rows || []).map(function (r) { return Object.assign({}, r); });
   const sent = [];
+  const pending = new Map();
   return {
     store,
     sent,
-    pending: new Map(),
+    pending,
     DB: {
       prepare(sql) {
         return {
@@ -38,8 +39,8 @@ function fakeEnv(rows) {
             return { results: store.slice(offset, offset + limit) };
           },
           async run() {
-            if (sql.indexOf("INSERT INTO queue_pending_updates") !== -1) { const [updateId,key,status,receivedAt]=this._args; env.pending.set(updateId,{conversation_key:key,status,received_at:receivedAt}); }
-            if (sql.indexOf("UPDATE queue_pending_updates SET status=2") !== -1) { const [ts,id]=this._args; if(env.pending.has(id))Object.assign(env.pending.get(id),{status:2,completed_at:ts}); }
+            if (sql.indexOf("INSERT INTO queue_pending_updates") !== -1) { const [updateId,key,status,receivedAt]=this._args; pending.set(updateId,{conversation_key:key,status,received_at:receivedAt}); }
+            if (sql.indexOf("UPDATE queue_pending_updates SET status=2") !== -1) { const [ts,id]=this._args; if(pending.has(id))Object.assign(pending.get(id),{status:2,completed_at:ts}); }
             if (sql.indexOf("UPDATE failed_updates SET replay_claimed_at=NULL") !== -1) { const [id]=this._args;store.forEach(r=>{if(r.id===id)r.replay_claimed_at=null;}); }
             if (sql.indexOf("UPDATE failed_updates SET replayed_at") !== -1) {
               const ts = this._args[0];
@@ -119,6 +120,7 @@ test("replayFailedUpdate re-enqueues the stored update and stamps replayed_at", 
   assert.equal(env.sent.length, 1);
   assert.deepEqual(env.sent[0], { update: body });
   assert.ok(env.store[0].replayed_at, "replayed_at must be set so it cannot loop");
+  assert.equal(env.pending.get(555).status, 0, "a replayed update must be released from its DLQ queue state");
 });
 
 test("replayFailedUpdate re-enqueues an internal photo-album flush marker", async () => {
