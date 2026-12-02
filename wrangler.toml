@@ -45,14 +45,18 @@ crons = ["*/5 * * * *"]
 #   TELEGRAM_SECRET — random webhook secret; also the X-Setup-Secret header for /setup
 #   NYRA_MODEL_ENCRYPTION_KEY — stable key for encrypted model-catalog provider credentials
 #   ADMIN_PANEL_PASSWORD — password for the standalone admin panel
+#   ADMIN_IDS — comma-separated numeric Telegram user IDs with admin access
 #   AI_API_KEY — legacy compatibility only; current provider keys live in the encrypted D1 model catalog
 # AI_MODEL and AI_BASE_URL remain legacy compatibility variables; the active model catalog is stored in D1.
 
 [vars]
-# REQUIRED — the second deploy-flow prompt: comma-separated numeric Telegram
-# user IDs with admin access (e.g. ADMIN_IDS = "123456789"). Non-numeric
-# entries are ignored; GET /status warns until at least one valid ID is set.
-ADMIN_IDS = "7141112393"
+# ADMIN_IDS is intentionally NOT set here: it is private operator
+# configuration and must not live in the tracked repository. Set it as
+# a Cloudflare Worker secret before deploying:
+#   wrangler secret put ADMIN_IDS
+# with comma-separated numeric Telegram user IDs. Non-numeric entries
+# are ignored; GET /status warns until at least one valid ID is set.
+# When the secret is absent, admin commands are safely disabled.
 AI_MODEL = ""
 AI_BASE_URL = "https://api.openai.com/v1"
 AI_SUPPORTS_VISION = "false"

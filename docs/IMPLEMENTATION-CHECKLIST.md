@@ -1,5 +1,7 @@
 # Implementation Checklist
 
+> **Historical document:** This checklist records the November 2026 simplification work that ended in PR #132 (merged 2026-11-23). Its Phase 2 single-model target — one central `AI_MODEL`/`AI_API_KEY`, no Workers AI use, no provider selection or fallback — is obsolete and was superseded by the administrator-managed model catalog described in [PRODUCT-SCOPE.md](PRODUCT-SCOPE.md) and [CONFIGURATION.md](CONFIGURATION.md) (D1 migrations 25–28). Do not use this checklist as current architecture instructions; active work is tracked in [IMPROVEMENT-ROADMAP.md](IMPROVEMENT-ROADMAP.md).
+
 Tracking file for the Nyra product simplification. See [SIMPLIFICATION-ROADMAP.md](SIMPLIFICATION-ROADMAP.md) for phase gates and detailed scope.
 
 ## Phase 0 — Baseline

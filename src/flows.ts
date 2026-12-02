@@ -1,4 +1,3 @@
-// @ts-nocheck — progressive domain typing (Task 7); refine in Task 10
 // Nyra — setup-wizard flows entry point.
 //
 // Intentionally a thin re-export. The implementation lives in `src/flows/`

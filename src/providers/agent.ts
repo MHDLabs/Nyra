@@ -5,20 +5,57 @@ import { sendMessage } from "../telegram.js";
 import { normalizeError, humanizeError } from "./errors.js";
 import { generateOpenAICompatible, streamOpenAICompatible } from "./openai.js";
 import { streamCloudflareAI } from "./cloudflare.js";
-import { getCentralAIConfig } from "./config.js";
 import { getAIConfigForUser, redactConfiguredModelKeys } from "./registry.js";
 import { executeAgentTool, configuredToolDefinitions, isWebSearchConfigured } from "../tools.js";
 
-/** All requests use the same operator-owned OpenAI-compatible endpoint and key. */
-export async function generateCentralAI(env: NyraEnv, messages, options, timeoutMs) {
-  const config = getCentralAIConfig(env);
-  return await generateOpenAICompatible(
-    config,
-    config.api_key,
-    messages,
-    options,
-    timeoutMs || AI_REQUEST_TIMEOUT_MS
-  );
+/**
+ * Buffered (non-streaming) AI call for background work: memory consolidation
+ * and group summaries. It resolves the model through the same D1 model
+ * registry as normal conversations (getAIConfigForUser), so it never depends
+ * on the legacy AI_MODEL/AI_API_KEY environment variables when a catalog
+ * model is configured. The userId selects that user's chosen model when one
+ * is set; otherwise the catalog default is used. On an HTTP 429 from the
+ * Groq default, the registry's Cloudflare fallback is tried once, mirroring
+ * the streaming path. Any failure propagates: callers must not write memory
+ * or summaries from a failed or partial result.
+ */
+export async function generateCentralAI(env: NyraEnv, messages, options, timeoutMs, userId?: number | string | null) {
+  const resolved = await getAIConfigForUser(env, userId != null ? userId : null);
+  try {
+    return await generateWithConfig(env, resolved.config, messages, options, timeoutMs);
+  } catch (error) {
+    if (Number((error as any) && (error as any).status) === 429 && resolved.fallbackConfig) {
+      return await generateWithConfig(env, resolved.fallbackConfig, messages, options, timeoutMs);
+    }
+    throw error;
+  }
+}
+
+async function generateWithConfig(env: NyraEnv, config, messages, options, timeoutMs) {
+  const budget = timeoutMs || AI_REQUEST_TIMEOUT_MS;
+  if (config.provider === "cloudflare") {
+    // Cloudflare models only expose a streaming binding; buffer it here so
+    // background callers keep the same { text, usage } shape as the
+    // OpenAI-compatible path. No tools are offered: summary/memory prompts
+    // expect plain text or JSON only.
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), budget);
+    let text = "";
+    const usage: any = { in: 0, out: 0, source: "unavailable" };
+    try {
+      for await (const event of streamCloudflareAI(env, config, messages, options, controller.signal)) {
+        if (event.type === "text" && typeof event.text === "string") text += event.text;
+        else if (event.type === "usage" && event.usage) Object.assign(usage, event.usage);
+      }
+    } finally { clearTimeout(timer); }
+    if (!text.trim()) {
+      const err: any = new Error("Empty response from provider");
+      err.category = "empty_response";
+      throw err;
+    }
+    return { text, usage };
+  }
+  return await generateOpenAICompatible(config, config.api_key, messages, options, budget);
 }
 
 function isExplicitMemoryIntent(messages) {

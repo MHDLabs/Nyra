@@ -1,4 +1,3 @@
-// @ts-nocheck — progressive domain typing (Task 7); refine in Task 10
 // Nyra — memory: memory data handling, system prompts, personalities, consolidation.
 import { MEMORY_UPDATE_INTERVAL, MEMORY_MAX_CHARS, AI_REQUEST_TIMEOUT_MS, CONSOLIDATE_USER_TRUNCATE, CONSOLIDATE_ASSISTANT_TRUNCATE, PERSIAN_STYLE_RULES_PROMPT, DEFAULT_PERSONALITIES, RETIRED_PERSONALITY_IDS } from "./config.js";
 import { localeForUser, normalizeLocale, t } from "./i18n/index.js";
@@ -33,7 +32,7 @@ export function buildStyleRulesPrompt(locale) {
  * Exact wall-clock context for every model turn. Prefer the user's IANA
  * timezone when known so "today / tomorrow / this evening" match their life.
  */
-function formatInCalendar(date, timeZone, locale, calendar) {
+function formatInCalendar(date: Date, timeZone: string, locale: string, calendar?: string) {
   try {
     return new Intl.DateTimeFormat(locale + (calendar ? "-u-ca-" + calendar : ""), {
       timeZone: timeZone,
@@ -63,8 +62,8 @@ function occasionHints(nowDate, timeZone) {
   const hints: any[] = [];
   try {
     const jParts = new Intl.DateTimeFormat("en-u-ca-persian", { timeZone: timeZone, month: "numeric", day: "numeric" }).formatToParts(nowDate);
-    const jM = parseInt((jParts.find(function (p) { return p.type === "month"; }) || {}).value, 10);
-    const jD = parseInt((jParts.find(function (p) { return p.type === "day"; }) || {}).value, 10);
+    const jM = parseInt((jParts.find(function (p) { return p.type === "month"; }) || {}).value || "", 10);
+    const jD = parseInt((jParts.find(function (p) { return p.type === "day"; }) || {}).value || "", 10);
     const jalali = {
       "11": "Nowruz (Persian New Year)", "1/2": "Nowruz holiday", "1/3": "Nowruz holiday", "1/4": "Nowruz holiday",
       "1/12": "Islamic Republic Day (Iran)", "1/13": "Sizdah Bedar",
@@ -75,8 +74,8 @@ function occasionHints(nowDate, timeZone) {
   } catch (e) {}
   try {
     const hParts = new Intl.DateTimeFormat("en-u-ca-islamic", { timeZone: timeZone, month: "numeric", day: "numeric" }).formatToParts(nowDate);
-    const hM = parseInt((hParts.find(function (p) { return p.type === "month"; }) || {}).value, 10);
-    const hD = parseInt((hParts.find(function (p) { return p.type === "day"; }) || {}).value, 10);
+    const hM = parseInt((hParts.find(function (p) { return p.type === "month"; }) || {}).value || "", 10);
+    const hD = parseInt((hParts.find(function (p) { return p.type === "day"; }) || {}).value || "", 10);
     const hijri = {
       "1/1": "Islamic New Year", "1/10": "Ashura",
       "3/12": "Mawlid (approx.)",
@@ -148,7 +147,7 @@ function formatHistoryTimestamp(createdAt, timezone) {
   }
 }
 
-export function parseMemoryData(raw) {
+export function parseMemoryData(raw): any {
   if (!raw) return {};
   try {
     const parsed = JSON.parse(raw);
@@ -157,8 +156,8 @@ export function parseMemoryData(raw) {
   } catch (err) { return {}; }
 }
 
-export function serializeMemoryData(data) {
-  const cleaned = {};
+export function serializeMemoryData(data: any) {
+  const cleaned: any = {};
   const pn = sanitizeMemoryString(data.preferred_name);
   if (pn) cleaned.preferred_name = pn;
   const cs = sanitizeMemoryString(data.communication_style);
@@ -385,14 +384,14 @@ export async function consolidateMemory(env, user, recentContext, exchange) {
     const result = await generateCentralAI(env, [
       { role: "system", content: "You output only valid JSON. No markdown, no explanation." },
       { role: "user", content: prompt }
-    ], { max_tokens: 1000, temperature: 0.3 }, AI_REQUEST_TIMEOUT_MS);
+    ], { max_tokens: 1000, temperature: 0.3 }, AI_REQUEST_TIMEOUT_MS, user.telegram_id);
     if (!result || !result.text) return;
     const cleaned = result.text.replace(/```json\n?/g, "").replace(/```\n?/g, "").trim();
     let parsed;
     try { parsed = JSON.parse(cleaned); } catch (err) { return; }
     if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return;
     if (mode === "minimal") {
-      const minimal = {};
+      const minimal: any = {};
       if (parsed.preferred_name) minimal.preferred_name = parsed.preferred_name;
       if (Array.isArray(parsed.explicit_facts) && parsed.explicit_facts.length > 0) minimal.explicit_facts = parsed.explicit_facts;
       minimal.last_updated = now();
@@ -424,11 +423,11 @@ export async function consolidateChatSummary(env, chat, userId, recentContext, e
     const result = await generateCentralAI(env, [
       { role: "system", content: "You output very short chat summaries. Be extremely concise." },
       { role: "user", content: prompt }
-    ], { max_tokens: 200, temperature: 0.3 }, AI_REQUEST_TIMEOUT_MS);
+    ], { max_tokens: 200, temperature: 0.3 }, AI_REQUEST_TIMEOUT_MS, userId);
     if (result && result.text && result.text.trim().length > 0 && result.text.trim() !== currentSummary) {
       await env.DB.prepare("UPDATE chats SET summary = ?, updated_at = ? WHERE chat_id = ?").bind(truncate(result.text.trim(), 500), now(), chat.chat_id).run();
     }
-  } catch (err) {}
+  } catch (err) { console.error("Chat summary consolidation failed:", err && err.message); }
 }
 
 export async function incrementMessageCount(env, userId) {

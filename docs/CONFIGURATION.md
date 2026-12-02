@@ -12,6 +12,7 @@ Set these through Cloudflare Worker secrets. Never place their values in Git.
 | `TELEGRAM_SECRET` | Random webhook/setup secret |
 | `ADMIN_PANEL_PASSWORD` | Password for the standalone web admin panel |
 | `NYRA_MODEL_ENCRYPTION_KEY` | Stable encryption key for provider API keys stored in D1 |
+| `ADMIN_IDS` | Comma-separated numeric Telegram user IDs with admin access. Set with `wrangler secret put ADMIN_IDS`; never put the value in `wrangler.toml` or Git. Telegram user IDs are identifiers, not passwords or tokens, but they are private operator configuration. |
 | `AI_API_KEY` | Legacy single-provider compatibility only |
  
 Generate a strong model-encryption secret locally:
@@ -31,12 +32,13 @@ Set these in `wrangler.toml` under `[vars]`, or through the Cloudflare dashboard
 
 | Variable | Required | Description |
 | --- | --- | --- |
-| `ADMIN_IDS` | For Telegram admin controls | Comma-separated numeric Telegram user IDs |
 | `AI_MODEL` | Legacy only | Old single-model fallback when no catalog model is configured |
 | `AI_BASE_URL` | Legacy only | OpenAI-compatible base URL for the legacy model |
 | `AI_SUPPORTS_VISION` | Legacy only | Whether the legacy endpoint accepts images |
 
 The model catalog replaces `AI_MODEL` and `AI_API_KEY` for normal operation. Existing legacy values remain available as a compatibility fallback until the catalog has a configured default.
+
+`ADMIN_IDS` is deliberately absent from `[vars]`: it is set as a Worker secret (section 1). If it is missing, admin controls are safely disabled and `/status` warns, instead of the deployment failing.
 
 ## 3. Configure the built-in models
 

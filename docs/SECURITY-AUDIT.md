@@ -29,17 +29,17 @@
 
 ## Operational notes
 - Migrations 29–32 add inbox cursors, shared login-rate-limit storage, the DLQ replay claim column and an idempotent chat archive index. The status endpoint now fails closed when schema bootstrap fails. CI checks for pre-existing duplicate chat identities before deployment, then confirms migrations 23–32 after Worker bootstrap.
-- ADMIN_IDS is a public Telegram numeric identifier in the current Wrangler vars, not an authentication secret. Moving it out of the public repository requires first setting the equivalent Cloudflare Worker secret/variable; removing it from Wrangler before that would disable Telegram admin commands. Do not remove it blindly.
+- ADMIN_IDS is a Telegram numeric identifier, not an authentication secret, but it is private operator configuration and no longer lives in the tracked `wrangler.toml`. It must be set as a Cloudflare Worker secret (`wrangler secret put ADMIN_IDS`) before a deployment built from this code reaches production; deploying without the secret safely disables Telegram admin commands until it is set. Missing configuration fails closed (see `src/utils/admin.ts`).
 
 ## Remaining work
 - Configure a trusted provider hostname allowlist or a DNS-pinning egress proxy if custom endpoint URLs must be considered hostile.
-- Move ADMIN_IDS to a Cloudflare-managed secret/variable after verifying the production value is present there.
+- Verify the production ADMIN_IDS Worker secret is set (and matches the previously deployed value) before merging/deploying the change that removes it from `wrangler.toml`; then confirm `/status` reports the expected admin count after deployment.
 - Exercise long-running queue turns under real production load; the D1 heartbeat reduces lease expiry risk but cannot replace a production concurrency test.
 
 ## Code map and failure scenarios
 - Admin mutation guard and 16 KiB bound: src/admin-panel/router.ts:68-87. Without the Origin/Fetch Metadata checks, a browser with an active admin cookie could be induced to submit a cross-site state-changing request; the body bound prevents oversized JSON from reaching handlers.
 - Shared login throttle: src/admin-panel/router.ts:90-107. Isolate-local counters reset when Cloudflare creates another isolate; the D1 counter is shared across isolates and fails closed if its table is unavailable.
-- Provider URL validation: src/providers/registry.ts:41-76. Literal private endpoints and local hostnames are rejected. DNS rebinding remains a residual risk because a Worker cannot pin the resolved address with this fetch path.
+- Provider URL validation: src/providers/registry.ts:41-63, shared IP-literal check in src/utils/provider-url.ts. Literal private endpoints (including IPv4-mapped/6to4/Teredo/NAT64 IPv6 forms and trailing-dot local spellings) and local hostnames are rejected. DNS rebinding remains a residual risk because a Worker cannot pin the resolved address with this fetch path.
 - Redirect handling: src/providers/openai.ts:48-52 and 122-126. A provider redirect could otherwise move an authenticated request to an unintended host; redirects are now manual and rejected.
 - Webhook update deduplication: src/handlers/webhook.ts:153-160. Telegram retries the same update when acknowledgement is uncertain; the unique update_id prevents a second enqueue.
 - Conversation lease heartbeat: src/index.ts:80-105 and 111-120. A long model turn could outlive the original five-minute lease and allow a second batch to enter the same chat; periodic renewal and lease-loss retry reduce this overlap risk.

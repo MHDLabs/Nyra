@@ -1,4 +1,3 @@
-// @ts-nocheck — existing panel API contracts are progressively typed.
 // Standalone web admin panel HTTP API — password-gated.
 import { now } from "../utils.js";
 import { sendMessageReturn } from "../telegram.js";

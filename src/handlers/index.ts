@@ -1,4 +1,3 @@
-// @ts-nocheck — progressive domain typing (Task 7); refine in Task 10
 // Nyra — update-handling layer barrel.
 //
 // `src/index.js` imports from here; the Worker's `export default { fetch,

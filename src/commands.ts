@@ -1,4 +1,3 @@
-// @ts-nocheck — progressive domain typing (Task 7); refine in Task 10
 // Nyra — Telegram commands for settings, memory, personalities, and administration.
 import { RATE_LIMIT_ADMIN_PER_MIN, MAX_PERSONALITIES, MAX_PERSONALITY_PROMPT, MAX_PERSONALITY_DESC, ONBOARDING_MAX_NAME_LENGTH } from "./config.js";
 import { now, escapeHtml, generateShortId, isAdmin, checkRateLimit } from "./utils.js";
@@ -29,7 +28,7 @@ async function handleStartCommand(env, chatId, userId, from, isGroup, startPaylo
     return;
   }
 
-  const locale = user.locale || "en-US";
+  const locale = String(user.locale || "en-US");
   const name = user.preferred_name || user.first_name || "";
   let msg = name ? t(locale, "commands.start.greeting", { name }) : t(locale, "commands.start.greeting_anon");
   if (env.AI_MODEL) {
@@ -54,7 +53,7 @@ async function handleStartCommand(env, chatId, userId, from, isGroup, startPaylo
 
 async function handleHelpCommand(env, chatId, userId, isGroup) {
   const user = await getUser(env, userId);
-  const locale = user?.locale || "en-US";
+  const locale = String(user?.locale || "en-US");
   const fa = locale.startsWith("fa");
   if (isGroup) {
     const lines = fa
@@ -436,7 +435,7 @@ export async function handleUserCommand(env, ctx, command, args, message, from, 
   // Unknown command — silent in groups; private gets a short tip.
   if (isGroup) return;
   const user = await getUser(env, userId);
-  const locale = user?.locale || "en-US";
+  const locale = String(user?.locale || "en-US");
   await sendMessage(env, chatId, locale.startsWith("fa")
     ? "❓ دستور ناشناخته. /help را ببینید."
     : "❓ Unknown command. Try /help.");

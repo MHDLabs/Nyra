@@ -1,4 +1,3 @@
-// @ts-nocheck — progressive domain typing (Task 7); refine in Task 10
 // Broadcast campaign system
 import { now, isAdmin, checkRateLimit } from "./utils.js";
 import { sendMessage } from "./telegram.js";

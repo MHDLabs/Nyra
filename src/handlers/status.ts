@@ -42,7 +42,7 @@ export async function handleStatus(
           (adminIds.invalid.length === 1 ? "y" : "ies") +
           " ignored"
         : "")
-    : "NOT CONFIGURED — set ADMIN_IDS to your numeric Telegram user ID(s) in wrangler.toml [vars] and redeploy";
+    : "NOT CONFIGURED — set ADMIN_IDS as a Cloudflare Worker secret (wrangler secret put ADMIN_IDS) and redeploy";
 
   const build = getBuildInfo(env);
   const buildLine = build.shortSha

@@ -6,6 +6,7 @@ import { now, escapeHtml, isAdmin } from "../utils.js";
 import { sendMessage, sendMessageReturn, answerCallback, editMessage, deleteMessage, buildInlineKeyboard, buildMainReplyKeyboard } from "../telegram.js";
 import { getUser, upsertUser } from "../db.js";
 import { t } from "../i18n/index.js";
+import { getAIConfigForUser } from "../providers/registry.js";
 
 const MAX_NAME_LENGTH = 50;
 const MAX_CUSTOM_INTRO = 2000;
@@ -249,8 +250,17 @@ async function promptCustomIntro(env: NyraEnv, chatId, userId, state) {
 
 async function promptDisclosure(env: NyraEnv, chatId, userId, state) {
   const locale = state.locale || "en-US";
-  const model = typeof env.AI_MODEL === "string" ? env.AI_MODEL.trim() : "";
-  const configured = !!(model && env.AI_API_KEY);
+  // Configured state comes from the same D1 model registry as normal
+  // conversations; the legacy AI_MODEL/AI_API_KEY pair is only a fallback
+  // when the registry cannot resolve a model.
+  let model = "";
+  try {
+    const resolved = await getAIConfigForUser(env, userId);
+    model = resolved.config.label || resolved.config.model || "";
+  } catch {
+    model = typeof env.AI_MODEL === "string" ? env.AI_MODEL.trim() : "";
+  }
+  const configured = !!model;
   const text = locale.startsWith("fa")
     ? "پیش از شروع، این موارد را بدانید:\n\n"
       + "• مدل و کلید سرویس هوش مصنوعی توسط مدیر سامانه تنظیم می‌شود.\n"

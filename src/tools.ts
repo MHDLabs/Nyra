@@ -1,7 +1,6 @@
-// @ts-nocheck — progressive domain typing (Task 7); refine in Task 10
 // Registered, bounded agent tools. Model arguments are parsed and validated
 // here; page content is always returned as untrusted quoted data.
-import { fetchWithTimeout, truncate, containsPhrase, now, sanitizeMemoryFact } from "./utils.js";
+import { fetchWithTimeout, truncate, containsPhrase, now, sanitizeMemoryFact, isPublicIpAddress } from "./utils.js";
 import { searchWeb, isWebSearchAvailable } from "./websearch.js";
 
 const MAX_RESULT = 7000;
@@ -29,24 +28,10 @@ function publicHost(host) {
 }
 
 function isPublicAddress(ip) {
-  if (ip.includes(":")) {
-    const v = ip.toLowerCase();
-    if (v.startsWith("::ffff:")) {
-      const mapped = v.slice(7);
-      if (mapped.includes(".")) return isPublicAddress(mapped);
-      const groups = mapped.split(":");
-      if (groups.length === 2 && groups.every(group => /^[0-9a-f]{1,4}$/.test(group))) {
-        const value = (parseInt(groups[0], 16) * 65536 + parseInt(groups[1], 16)) >>> 0;
-        return isPublicAddress([value >>> 24, value >>> 16 & 255, value >>> 8 & 255, value & 255].join("."));
-      }
-      return false;
-    }
-    return !(v === "::" || v === "::1" || v.startsWith("fc") || v.startsWith("fd") || v.startsWith("fe8") || v.startsWith("fe9") || v.startsWith("fea") || v.startsWith("feb") || v.startsWith("2001:db8:"));
-  }
-  const parts = ip.split(".").map(Number);
-  if (parts.length !== 4 || parts.some(n => !Number.isInteger(n) || n < 0 || n > 255)) return false;
-  const [a, b] = parts;
-  return !(a === 0 || a === 10 || a === 127 || a >= 224 || (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && (b === 0 || b === 2 || b === 168)) || (a === 198 && (b === 18 || b === 19 || b === 51)) || (a === 203 && b === 0));
+  // DNS answers are IP literals (no brackets). The shared parser covers
+  // IPv4-mapped, 6to4, Teredo and NAT64 embeddings as well as the plain
+  // private/reserved ranges; anything unparseable fails closed.
+  return isPublicIpAddress(ip);
 }
 
 async function validatePublicUrl(raw) {
@@ -54,6 +39,11 @@ async function validatePublicUrl(raw) {
   try { url = new URL(raw); } catch (e) { throw new Error("Invalid URL"); }
   if ((url.protocol !== "http:" && url.protocol !== "https:") || url.username || url.password || !publicHost(url.hostname)) throw new Error("Only public HTTP(S) URLs are allowed");
   if (url.port && !["80", "443"].includes(url.port)) throw new Error("Nonstandard ports are not allowed");
+  // DNS is checked here and again for every redirect target, but a Workers
+  // fetch cannot pin the resolved address: a hostile hostname could change
+  // its answer between this check and the request (DNS rebinding). This
+  // check is defense in depth for model-supplied URLs, not a guarantee;
+  // see docs/SECURITY-AUDIT.md for the residual risk.
   // Verify every redirect target against public DNS to prevent redirect SSRF.
   let found = false;
   for (const type of ["A", "AAAA"]) {
@@ -61,7 +51,7 @@ async function validatePublicUrl(raw) {
       const dns = await fetchWithTimeout("https://cloudflare-dns.com/dns-query?name=" + encodeURIComponent(url.hostname) + "&type=" + type,
         { headers: { accept: "application/dns-json" }, redirect: "error" }, 2500);
       if (!dns.ok) continue;
-      const data = await dns.json();
+      const data: any = await dns.json();
       for (const answer of data.Answer || []) {
         if (answer.type !== (type === "A" ? 1 : 28)) continue;
         found = true;
@@ -150,7 +140,7 @@ async function webFetch(_env, args) {
         if (value.byteLength > remaining) break;
       }
     } finally { try { reader.releaseLock(); } catch (e) {} }
-    const raw = new TextDecoder("utf-8", { fatal: false }).decode(await new Response(new Blob(chunks)).arrayBuffer());
+    const raw = new TextDecoder("utf-8", { fatal: false, ignoreBOM: false }).decode(await new Response(new Blob(chunks)).arrayBuffer());
     const titleMatch = raw.match(/<title\b[^>]*>([\s\S]*?)<\/title\s*>/i);
     const title = titleMatch ? readableText(titleMatch[1]).slice(0, 250) : "";
     const content = truncate(readableText(raw), MAX_RESULT);
@@ -222,7 +212,7 @@ export const AGENT_TOOLS = [
   { name: "react_to_message", description: "Set a Telegram emoji reaction on the user's message in a group when they addressed you. Choose one fitting emoji from the allowed set.", parameters: { type: "object", properties: { emoji: { type: "string", description: "A single Telegram reaction emoji such as 👍 ❤️ 😂 🔥 🎉 🙏 👌" } }, required: ["emoji"], additionalProperties: false } }
 ];
 
-export async function executeAgentTool(env, userId, name, rawArgs, context) {
+export async function executeAgentTool(env, userId, name, rawArgs, context = {}) {
   const required =
     name === "web_search" ? ["query"] :
     name === "web_fetch" ? ["url"] :
@@ -321,7 +311,7 @@ export function isWebSearchConfigured(_env) {
 }
 
 /** Build the OpenAI-compatible tool list for the current Telegram context. */
-export function configuredToolDefinitions(_provider, _env, options = {}) {
+export function configuredToolDefinitions(_provider, _env, options: { allowReact?: boolean } = {}) {
   return AGENT_TOOLS
     .filter(tool => tool.name !== "react_to_message" || options.allowReact === true)
     .map(tool => ({

@@ -7,12 +7,13 @@
 // Phase 2 (best-effort, never fails the flow): GET /status on the deployed
 //          Worker. That single request makes the Worker initialise its D1
 //          schema, learn its public origin, and register the Telegram webhook
-//          and the Mini App menu button *itself*, from its own origin and with
-//          its RUNTIME secrets — so build-time and runtime configuration can
-//          never disagree. (The Mini App owns "/", so the bootstrap page lives
-//          at /status.) Fallbacks if this probe cannot run: the */5 cron
-//          re-verifies both once the URL is known, and any later Worker-handled
-//          request — including a Mini App /api/* call — teaches the origin.
+//          and restore the default commands menu button *itself*, from its own
+//          origin and with its RUNTIME secrets — so build-time and runtime
+//          configuration can never disagree. (There is no public shell at
+//          "/", so the bootstrap page lives at /status.) Fallbacks if this
+//          probe cannot run: the */5 cron re-verifies both once the URL is
+//          known, and any later Worker-handled request — including an
+//          /admin-api/* call — teaches the origin.
 //          In the worst case, open the printed Worker URL + /status in a
 //          browser once to finish setup.
 import { spawn } from "node:child_process";
@@ -88,8 +89,8 @@ async function main() {
     console.log("[postdeploy] Worker URL(s): " + urls.join(", "));
     for (let i = 0; i < urls.length; i++) {
       if (await probe(urls[i])) {
-        console.log("[postdeploy] bootstrap OK — schema initialised, webhook and Mini App menu button registered. "
-          + "Check GET /status for details; the Mini App itself is at the root URL.");
+        console.log("[postdeploy] bootstrap OK — schema initialised, webhook registered and default menu button restored. "
+          + "Check GET /status for details; the admin panel is at /admin-panel on the same origin.");
         process.exit(0);
       }
     }
