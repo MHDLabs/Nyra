@@ -8,6 +8,7 @@ function baseEnv(overrides = {}) {
   const inserts = overrides.inserts || [];
   const deletes = overrides.deletes || [];
   const pendingInserts = overrides.pendingInserts || [];
+  const completions = overrides.completions || [];
   return {
     TELEGRAM_BOT_TOKEN: "1:TEST",
     TELEGRAM_SECRET: "webhook-secret-token-value",
@@ -38,6 +39,9 @@ function baseEnv(overrides = {}) {
             return { results: [] };
           },
           async run() {
+            if (String(this._sql).includes("UPDATE queue_pending_updates SET status=1")) {
+              completions.push(this._args);
+            }
             if (String(this._sql).includes("DELETE FROM processed_updates")) {
               deletes.push(this._args);
             }
@@ -61,6 +65,7 @@ function baseEnv(overrides = {}) {
     inserts,
     deletes,
     pendingInserts,
+    completions,
     ...overrides
   };
 }
@@ -130,7 +135,8 @@ test("handleWebhook enqueues valid non-command message", async () => {
       message_id: 7,
       chat: { id: 100, type: "private" },
       from: { id: 200, is_bot: false },
-      text: "hello"
+      text: "hello",
+      photo: [{ file_id: "photo-1" }]
     }
   };
   const res = await handleWebhook(await authedRequest(env, body), env, {});
@@ -140,7 +146,7 @@ test("handleWebhook enqueues valid non-command message", async () => {
   assert.equal(env.inserts.length, 1);
 });
 
-test("handleWebhook queues slash commands to preserve chat order", async () => {
+test("handleWebhook queues media messages to preserve chat order", async () => {
   const env = baseEnv();
   const body = {
     update_id: 98,
@@ -148,7 +154,8 @@ test("handleWebhook queues slash commands to preserve chat order", async () => {
       message_id: 8,
       chat: { id: 100, type: "private" },
       from: { id: 200, is_bot: false },
-      text: "/models"
+      text: "/models",
+      photo: [{ file_id: "photo-1" }]
     }
   };
   const res = await handleWebhook(await authedRequest(env, body), env, {});
@@ -156,6 +163,24 @@ test("handleWebhook queues slash commands to preserve chat order", async () => {
   assert.equal(env.sent.length, 1);
   assert.equal(env.sent[0].update.update_id, 98);
   assert.equal(env.inserts.length, 1);
+});
+
+test("handleWebhook answers a private text message on the fast path without enqueueing", async () => {
+  const env = baseEnv();
+  const body = {
+    update_id: 43,
+    message: {
+      message_id: 7,
+      chat: { id: 100, type: "private" },
+      from: { id: 200, is_bot: false },
+      text: "hello"
+    }
+  };
+  const res = await handleWebhook(await authedRequest(env, body), env, {});
+  assert.equal(res.status, 200);
+  assert.equal(env.sent.length, 0, "a fast-path answer must not be enqueued");
+  assert.equal(env.completions.length, 1, "the pending row must be marked complete atomically");
+  assert.equal(env.completions[0][1], 43);
 });
 
 test("handleWebhook re-enqueues a duplicate when its durable queue row is still pending", async () => {
@@ -222,7 +247,8 @@ test("handleWebhook rolls back dedup when queue enqueue fails", async () => {
       message_id: 7,
       chat: { id: 100, type: "private" },
       from: { id: 200, is_bot: false },
-      text: "hello"
+      text: "hello",
+      photo: [{ file_id: "photo-1" }]
     }
   };
   const res = await handleWebhook(await authedRequest(env, body), env, {});

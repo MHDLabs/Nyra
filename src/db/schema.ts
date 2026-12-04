@@ -479,6 +479,21 @@ const SIMPLIFICATION_MIGRATIONS = [
     id: 32,
     label: "deduplicate archived Telegram messages by chat/message/role",
     statements: ["CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_logs_message_identity ON chat_logs(chat_id,message_id,role) WHERE message_id IS NOT NULL"]
+  },
+  {
+    id: 33,
+    label: "add group memory, group memory audit, telegram outbox, memory generation, broadcast suppression and recipient kind",
+    statements: [
+      "CREATE TABLE IF NOT EXISTS group_memories (entry_id TEXT PRIMARY KEY, chat_id INTEGER NOT NULL, content TEXT NOT NULL, author_id INTEGER NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)",
+      "CREATE INDEX IF NOT EXISTS idx_group_memories_chat ON group_memories(chat_id, created_at)",
+      "CREATE TABLE IF NOT EXISTS group_memory_audit (id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id INTEGER NOT NULL, actor_id INTEGER NOT NULL, action TEXT NOT NULL, created_at INTEGER NOT NULL)",
+      "CREATE INDEX IF NOT EXISTS idx_group_memory_audit_chat ON group_memory_audit(chat_id, created_at)",
+      "CREATE TABLE IF NOT EXISTS telegram_outbox (outbox_id TEXT PRIMARY KEY, conversation_key TEXT NOT NULL, turn_id TEXT, job_id TEXT, chat_id INTEGER NOT NULL, message_id INTEGER, method TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', attempts INTEGER NOT NULL DEFAULT 0, last_error_category TEXT, retry_at INTEGER, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)",
+      "CREATE INDEX IF NOT EXISTS idx_telegram_outbox_status ON telegram_outbox(status, retry_at, created_at)",
+      "ALTER TABLE chats ADD COLUMN memory_generation INTEGER NOT NULL DEFAULT 0",
+      "ALTER TABLE users ADD COLUMN broadcast_suppressed INTEGER NOT NULL DEFAULT 0",
+      "ALTER TABLE broadcast_recipients ADD COLUMN recipient_kind TEXT"
+    ]
   }
 ];
 

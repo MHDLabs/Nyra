@@ -1,4 +1,3 @@
-// @ts-nocheck — progressive domain typing (Task 7); refine in Task 10
 // Bot-facing strings: onboarding, /start, /help, /admin, groups and the
 // emergency maintenance notice. Only the Telegram engineer edits this file.
 //

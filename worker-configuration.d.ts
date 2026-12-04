@@ -4,10 +4,12 @@
 declare namespace Cloudflare {
 	interface GlobalProps {
 		mainModule: typeof import("./src/index");
+		durableNamespaces: "GroqKeyManagerDO" | "ConversationDO";
 	}
 	interface Env {
 		KV: KVNamespace;
-		ADMIN_IDS: "7141112393";
+		GROQ_KEY_MANAGER: DurableObjectNamespace /* GroqKeyManagerDO */;
+		CONVERSATION_DO: DurableObjectNamespace /* ConversationDO */;
 		DB: D1Database;
 		NYRA_QUEUE: Queue;
 		NYRA_DLQ: Queue;

@@ -32,15 +32,34 @@ function parseWordList(raw) {
   return parts.length ? parts : NYRA_VARIANTS.slice();
 }
 
-/** Global group-trigger policy (admin-configurable). */
+/** Global group-trigger policy (admin-configurable). One D1 query; defaults are applied here, matching the previous per-key fallbacks. */
 export async function getTriggerConfig(env: NyraEnv) {
-  const enabled = (await getSetting(env, "trigger_enabled", "1")) !== "0";
-  const reply = (await getSetting(env, "trigger_reply", "1")) !== "0";
-  const mention = (await getSetting(env, "trigger_mention", "1")) !== "0";
-  const words = parseWordList(await getSetting(env, "trigger_words", NYRA_VARIANTS.join(",")));
-  const guestMode = (await getSetting(env, "guest_mode", "0")) === "1"
-    || (await getSetting(env, "guest_mode", "0")) === "true";
-  return { enabled, reply, mention, words, guestMode };
+  const values: Record<string, string> = {
+    trigger_enabled: "1",
+    trigger_reply: "1",
+    trigger_mention: "1",
+    trigger_words: NYRA_VARIANTS.join(","),
+    guest_mode: "0"
+  };
+  try {
+    const result = await env.DB.prepare(
+      "SELECT key, value FROM app_settings WHERE key IN ('trigger_enabled','trigger_reply','trigger_mention','trigger_words','guest_mode')"
+    ).all();
+    for (const row of (result && result.results) || []) {
+      if (row && typeof row.key === "string" && row.key in values) {
+        values[row.key] = String(row.value ?? "");
+      }
+    }
+  } catch {
+    // Same behavior as the per-key getSetting calls: fall back to defaults.
+  }
+  return {
+    enabled: values.trigger_enabled !== "0",
+    reply: values.trigger_reply !== "0",
+    mention: values.trigger_mention !== "0",
+    words: parseWordList(values.trigger_words),
+    guestMode: values.guest_mode === "1" || values.guest_mode === "true"
+  };
 }
 
 export async function setTriggerFlag(env: NyraEnv, key, on, updatedBy) {
@@ -53,11 +72,6 @@ export async function setTriggerWords(env: NyraEnv, words, updatedBy) {
   const list = Array.isArray(words) ? words : parseWordList(words);
   const cleaned = list.map(word => String(word).trim().slice(0, 32)).filter(Boolean).slice(0, 20);
   return await setSetting(env, "trigger_words", cleaned.join(","), updatedBy);
-}
-
-/** Legacy compatibility export; guest detection now depends on Telegram membership. */
-export async function isGuestModeEnabled(_env: NyraEnv) {
-  return false;
 }
 
 /** Guest mode applies when Nyra was addressed but is not a full group member. */

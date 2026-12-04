@@ -7,12 +7,9 @@ export type NyraEnv = {
   KV: KVNamespace;
   NYRA_QUEUE: Queue;
   NYRA_DLQ: Queue;
-  AI?: { run(model: string, inputs: Record<string, unknown>): Promise<any> };
-  AI_BASE_URL?: string;
-  AI_MODEL?: string;
-  AI_API_KEY?: string;
-  AI_SUPPORTS_VISION?: string;
-  NYRA_MODEL_ENCRYPTION_KEY?: string;
+  GROQ_API_KEYS?: string;
+  GROQ_KEY_MANAGER?: DurableObjectNamespace;
+  CONVERSATION_DO?: DurableObjectNamespace;
   ASSETS: Fetcher;
   ADMIN_IDS?: string;
   TELEGRAM_BOT_TOKEN?: string;

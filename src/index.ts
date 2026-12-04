@@ -196,6 +196,10 @@ async function processChain(env: NyraEnv, ctx, messages) {
 function safeAck(msg) { try { msg.ack(); } catch (e) { console.error("queue ack failed:", e.message); } }
 function safeRetry(msg) { try { msg.retry(); } catch (e) { console.error("queue retry failed:", e.message); } }
 
+// Durable Object classes must be exported from the entrypoint for
+// Wrangler to bind them (see wrangler.toml [[durable_objects.bindings]]).
+export { GroqKeyManagerDO, ConversationDO } from "./durable/durable-objects.js";
+
 export default {
   async fetch(request: Request, env: NyraEnv, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);

@@ -9,7 +9,8 @@ declare namespace Cloudflare {
     TELEGRAM_BOT_TOKEN?: string;
     TELEGRAM_SECRET?: string;
     ADMIN_PANEL_PASSWORD?: string;
-    NYRA_MODEL_ENCRYPTION_KEY?: string;
+    GROQ_API_KEYS?: string;
+    ADMIN_IDS?: string;
     NYRA_BUILD_SHA?: string;
     NYRA_BUILD_REF?: string;
     NYRA_BUILD_TIME?: string;

@@ -1,6 +1,7 @@
 // GET /status — plain-text status and bootstrap endpoint for the Worker and Telegram webhook.
 import type { NyraEnv } from "../../types/env.js";
 import type { AdminIdResult } from "../utils/admin.js";
+import { parseGroqApiKeys } from "../groq/config.js";
 import { checkMemoryRate } from "../utils.js";
 import { ensureWebhook, restoreDefaultMenuButton, tg } from "../telegram.js";
 import { ensureSchema } from "../db.js";
@@ -127,28 +128,14 @@ export async function handleStatus(
   if (!(await getWebhookSecret(env))) missing.push("TELEGRAM_SECRET");
   if (missing.length) secretsLine = "MISSING/INVALID: " + missing.join(", ");
 
-  let centralAILine = env.AI_MODEL && env.AI_API_KEY ? String(env.AI_MODEL) + " (legacy env)" : "NOT CONFIGURED";
-  let modelsLine = "not available";
-  try {
-    const modelResult = await env.DB.prepare(
-      "SELECT id,label,provider,is_default,fallback_only,base_url,encrypted_api_key,key_iv FROM ai_models WHERE enabled=1"
-    ).all();
-    const models = (modelResult.results || []) as any[];
-    const usable = models.filter((model) => String(model.provider) === "cloudflare"
-      ? !!(env.AI && typeof env.AI.run === "function")
-      : !!(model.encrypted_api_key && model.key_iv && model.base_url && !/[{}]|ACCOUNT_ID/i.test(String(model.base_url))));
-    const selectable = usable.filter((model) => Number(model.fallback_only) !== 1);
-    const fallback = usable.filter((model) => Number(model.fallback_only) === 1);
-    const defaultModel = selectable.find((model) => Number(model.is_default) === 1);
-    if (defaultModel) centralAILine = String(defaultModel.label);
-    else if (usable.length === 0 && !(env.AI_MODEL && env.AI_API_KEY)) centralAILine = "NOT CONFIGURED";
-    modelsLine = selectable.length + " selectable · " + fallback.length + " fallback configured";
-  } catch {
-    // The status route remains available if the first-time schema migration has not completed.
-  }
-  const modelEncryptionLine = String(env.NYRA_MODEL_ENCRYPTION_KEY || "").length >= 32
-    ? "configured"
-    : "MISSING — required for Groq/custom API keys; Workers AI binding does not need it";
+  // Fixed architecture: one provider (Groq), one fixed model. The
+  // retired D1 model catalog is never consulted here.
+  const groqConfigured = (() => {
+    try { return parseGroqApiKeys(env.GROQ_API_KEYS).length > 0; } catch { return false; }
+  })();
+  const centralAILine = "Groq Qwen3.8 27B (fixed)";
+  const modelsLine = groqConfigured ? "GROQ_API_KEYS configured" : "GROQ_API_KEYS NOT CONFIGURED";
+  const modelEncryptionLine = groqConfigured ? "configured" : "NOT CONFIGURED";
 
   const body = [
     "Nyra is running.",

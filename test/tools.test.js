@@ -12,13 +12,15 @@ function memoryEnv(memory, changes = 1) {
 }
 
 test("tool definitions use the OpenAI-compatible format and respect chat context", () => {
-  const privateTools = configuredToolDefinitions("openai-compatible", {}, { allowReact: false });
-  const groupTools = configuredToolDefinitions("openai-compatible", {}, { allowReact: true });
+  const privateTools = configuredToolDefinitions({}, { allowReact: false });
+  const groupTools = configuredToolDefinitions({}, { allowReact: true });
   assert.ok(privateTools.length > 0);
-  assert.ok(privateTools.every(tool => tool.type === "function" && tool.function));
+  assert.ok(privateTools.every(tool => tool.type === "function" && tool.function && tool.function.parameters && tool.function.parameters.additionalProperties === false));
   assert.equal(privateTools.some(tool => tool.function.name === "react_to_message"), false);
   assert.equal(groupTools.some(tool => tool.function.name === "react_to_message"), true);
   assert.equal(groupTools.length, privateTools.length + 1);
+  assert.equal(privateTools.some(tool => tool.function.name === "web_fetch"), false, "web_fetch is disabled, not registered");
+  assert.equal(privateTools.some(tool => tool.function.name === "web_search"), true);
 });
 
 test("registered tools reject unknown names and malformed/unexpected args", async () => {
@@ -48,35 +50,11 @@ test("forget only deletes one unambiguous matching item", async () => {
   assert.deepEqual(JSON.parse(env.calls.filter(call => call.type === "run")[0].args[0]).explicit_facts, ["Likes tea"]);
 });
 
-test("web fetch rejects local/private targets before making requests", async () => {
-  await assert.rejects(executeAgentTool({}, 1, "web_fetch", { url: "http://127.0.0.1/" }), /public HTTP\(S\)/);
-  await assert.rejects(executeAgentTool({}, 1, "web_fetch", { url: "http://169.254.169.254/latest/meta-data/" }), /public HTTP\(S\)/);
-  await assert.rejects(executeAgentTool({}, 1, "web_fetch", { url: "file:///etc/passwd" }), /public HTTP\(S\)/);
+test("web_fetch is disabled: the registry rejects it instead of claiming SSRF protection", async () => {
+  await assert.rejects(executeAgentTool({}, 1, "web_fetch", { url: "http://127.0.0.1/" }), /not permitted/);
+  await assert.rejects(executeAgentTool({}, 1, "web_fetch", { url: "https://example.com/" }), /not permitted/);
 });
 
-test("web fetch rejects DNS answers mapped to IPv4 loopback", async (t) => {
-  const originalFetch = globalThis.fetch;
-  t.after(() => { globalThis.fetch = originalFetch; });
-  globalThis.fetch = async (url) => {
-    const type = new URL(url).searchParams.get("type");
-    const answer = type === "AAAA"
-      ? { name: "example.com", type: 28, data: "::ffff:7f00:1" }
-      : { name: "example.com", type: 1, data: "93.184.216.34" };
-    return new Response(JSON.stringify({ Answer: [answer] }), { headers: { "content-type": "application/dns-json" } });
-  };
-  await assert.rejects(executeAgentTool({}, 1, "web_fetch", { url: "https://example.com" }), /non-public address/);
-});
-
-test("web fetch rejects non-public DNS answers, including mapped private IPv6", async (t) => {
-  const originalFetch = globalThis.fetch;
-  t.after(() => { globalThis.fetch = originalFetch; });
-  globalThis.fetch = async (url) => {
-    const type = new URL(url).searchParams.get("type");
-    const answer = type === "AAAA" ? { name: "example.com", type: 28, data: "::ffff:127.0.0.1" } : { name: "example.com", type: 1, data: "93.184.216.34" };
-    return new Response(JSON.stringify({ Answer: [answer] }), { headers: { "content-type": "application/dns-json" } });
-  };
-  await assert.rejects(executeAgentTool({}, 1, "web_fetch", { url: "https://example.com" }), /non-public address/);
-});
 test("remember normalizes whitespace and newlines so verification succeeds", async () => {
   const env = memoryEnv(JSON.stringify({ explicit_facts: [] }));
   const result = JSON.parse(await executeAgentTool(env, 42, "remember_fact", { fact: "  my locker code  is 42\n\n  " }));
