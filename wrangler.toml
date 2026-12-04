@@ -65,8 +65,14 @@ name = "CONVERSATION_DO"
 class_name = "ConversationDO"
 
 [[migrations]]
+# SQLite-backed classes (new_sqlite_classes): required on the Workers Free
+# plan, which can only create/access SQLite-backed Durable Objects, and new
+# KV-backed namespaces cannot be created at all since 2026-07-09. The v1
+# entry was corrected in place before its first successful deployment: the
+# deploy with new_classes failed (Cloudflare API error 10097) and the live
+# Worker never ran a build carrying v1, so no KV namespace was created.
 tag = "v1"
-new_classes = ["GroqKeyManagerDO", "ConversationDO"]
+new_sqlite_classes = ["GroqKeyManagerDO", "ConversationDO"]
 
 # D1 database — no database_id on purpose: Wrangler's automatic provisioning
 # creates the database on `wrangler deploy` and writes its ID back into this
