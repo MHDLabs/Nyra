@@ -1,125 +1,110 @@
 # Nyra configuration
 
-Nyra uses an administrator-managed model catalog. Each user can select one of the enabled models that the administrator makes available to users. Provider credentials remain server-side and are encrypted before they are stored in D1.
+This guide describes the approved target configuration. It is not evidence that the target runtime has already been implemented. Follow the current deployment workflow and do not remove legacy secrets until the replacement code is deployed and verified.
 
-## 1. Worker secrets
+## 1. Required Worker secrets
 
-Set these through Cloudflare Worker secrets. Never place their values in Git.
+Set secrets with Wrangler or the Cloudflare dashboard. Never commit their values.
 
 | Secret | Purpose |
 | --- | --- |
 | `TELEGRAM_BOT_TOKEN` | Telegram bot token from BotFather |
 | `TELEGRAM_SECRET` | Random webhook/setup secret |
-| `ADMIN_PANEL_PASSWORD` | Password for the standalone web admin panel |
-| `NYRA_MODEL_ENCRYPTION_KEY` | Stable encryption key for provider API keys stored in D1 |
-| `AI_API_KEY` | Legacy single-provider compatibility only |
- 
-Generate a strong model-encryption secret locally:
+| `ADMIN_PANEL_PASSWORD` | Authentication for the external conversation panel |
+| `GROQ_API_KEYS` | One or more Groq API keys for the fixed Qwen3.8 27B model |
+| Existing data-encryption secret, if still required by the audited runtime | Encryption of retained sensitive data; do not remove until code and stored data are audited |
+
+### Groq keys
+
+The target uses exactly one AI provider and one model:
+
+- Provider: Groq
+- Model: Qwen3.8 27B
+- Fixed model ID: `qwen/qwen3.8-27b`
+
+Configure one or more keys in a single Worker secret:
 
 ```bash
-openssl rand -hex 32
-wrangler secret put NYRA_MODEL_ENCRYPTION_KEY
+wrangler secret put GROQ_API_KEYS
 ```
 
-Paste the generated value into the Wrangler prompt. Keep this secret backed up in a password manager and do not rotate it casually: changing it makes existing encrypted provider keys unreadable. If it is lost or changed, re-enter the affected provider API keys through the admin panel.
-
-The model registry requires `NYRA_MODEL_ENCRYPTION_KEY` to contain at least 32 characters before saving Groq or custom-provider API keys. Cloudflare Workers AI models use the native `AI` binding and do not need this encryption key or a separate provider token.
-
-## 2. Worker variables
-
-Set these in `wrangler.toml` under `[vars]`, or through the Cloudflare dashboard.
-
-| Variable | Required | Description |
-| --- | --- | --- |
-| `ADMIN_IDS` | For Telegram admin controls | Comma-separated numeric Telegram user IDs |
-| `AI_MODEL` | Legacy only | Old single-model fallback when no catalog model is configured |
-| `AI_BASE_URL` | Legacy only | OpenAI-compatible base URL for the legacy model |
-| `AI_SUPPORTS_VISION` | Legacy only | Whether the legacy endpoint accepts images |
-
-The model catalog replaces `AI_MODEL` and `AI_API_KEY` for normal operation. Existing legacy values remain available as a compatibility fallback until the catalog has a configured default.
-
-## 3. Configure the built-in models
-
-Open the web admin panel at `/admin-panel`, sign in with `ADMIN_PANEL_PASSWORD`, and open **Models**. You can also open the AI Models section from the Telegram `/admin` menu.
-
-The initial catalog contains:
-
-| Model | Provider model ID | Initial behavior |
-| --- | --- | --- |
-| Groq · Qwen 3.8 27B | `qwen/qwen3.8-27b` | Enabled and global default |
-| Cloudflare · Qwen 3.8 27B | `@cf/qwen/qwen3.8-27b` | Reserved for Groq HTTP 429 fallback |
-| Cloudflare · GLM 4.7 Flash | `@cf/zai-org/glm-4.7-flash` | Optional and initially disabled |
-
-### Groq · Qwen 3.8 27B
-
-The built-in Base URL is:
+Paste the key values separated by commas or newlines, using the delimiter format implemented by the key parser. Example shape only:
 
 ```text
-https://api.groq.com/openai/v1
+gsk_key_one,gsk_key_two,gsk_key_three
 ```
 
-Add the Groq API key in the model card's password field and save. The key is encrypted before it is stored.
+Do not copy real keys into documentation, shell history, issues, chat, logs or Git. The key manager Durable Object must persist only key indexes/fingerprints and health/cooldown metadata, never plaintext key values.
 
-### Cloudflare · Qwen 3.8 27B fallback
+The runtime must support one key and multiple keys. If all configured keys are invalid or cooling down, Nyra must return a controlled temporary failure instead of retrying forever.
 
-This model is pre-registered and runs through the native Workers AI binding configured in `wrangler.toml`:
+## 2. AI configuration that must not exist
 
-```toml
-[ai]
-binding = "AI"
-```
+The target must not require or read:
 
-No Account ID, Base URL, API token, or per-model key is needed. The administrator only turns this model on or off. It is hidden from the user model picker and is used only as the automatic fallback when Groq Qwen returns HTTP 429 before sending any partial response. If the fallback also fails, the original message may show a one-time **Retry with Cloudflare Qwen** button. Other Groq errors do not trigger this automatic fallback.
+- `AI_MODEL`
+- `AI_BASE_URL`
+- `AI_API_KEY`
+- `AI_SUPPORTS_VISION`
+- Provider catalog entries or per-user model selections
+- Cloudflare Workers AI model bindings or model fallback settings
+- Custom OpenAI-compatible provider endpoints
 
-### Cloudflare · GLM 4.7 Flash
+The fixed model ID and Groq base URL belong in source code, not editable Worker variables or D1 settings. Confirm the model ID against Groq before implementation; do not silently substitute another model.
 
-GLM is also pre-registered and uses the same native binding. No endpoint or API credential is required. Turn it on to make it available in the user model picker, or turn it off to remove it from selection. The model ID, endpoint and provider configuration are fixed in the built-in catalog.
+This restriction applies to AI configuration only. Telegram, webhook, panel-authentication and any still-required application secrets remain separate.
 
-## 4. User model selection
+## 3. Durable Object and Queue bindings
 
-Users can open `/models` or choose **Settings → Choose Model**. They see only models that are enabled, available through their provider (API key and Base URL for external providers, or the Workers AI binding for Cloudflare), and marked as selectable for users.
+The target architecture uses:
 
-The selected model is stored per user. An administrator can also select an admin-only model for their own account.
+- A globally named Groq key-manager Durable Object for atomic key selection, leases and cooldown state.
+- Per-conversation Durable Objects for ordering, active-turn ownership, deduplication coordination and fast-to-async transitions.
+- Cloudflare Queues only for long-running tool continuations, heavy file/media work and other bounded multi-step jobs.
+- A persistent Outbox for Telegram delivery state and message IDs.
 
-The administrator controls the catalog, provider keys, visibility, vision support, enabled state, and global default. Users cannot add providers or change credentials.
+Use Wrangler Durable Object bindings and migrations according to the installed Wrangler/runtime version. Do not invent class names or migration tags before the implementation is reviewed. Queue delivery is at-least-once; consumers must be idempotent.
 
-## 5. OpenAI-compatible custom providers
+Ordinary short messages must not be sent through a queue simply because they arrived at the webhook. A bounded fast path handles normal turns; only long work is handed off.
 
-Add a provider in the **Models** section of the web admin panel:
+## 4. Admin panel access
 
-1. Enter a display name.
-2. Enter the exact provider model ID.
-3. Enter the OpenAI-compatible API Base URL, normally ending in `/v1`.
-4. Enter the API key.
-5. Choose whether the endpoint supports image input and whether users may select it.
-6. Save, then enable the model in its model card.
+The external panel authenticates with `ADMIN_PANEL_PASSWORD`. It is limited to:
 
-Nyra sends requests to `<Base URL>/chat/completions`. Supply the base URL, not the full `/chat/completions` endpoint. HTTPS is required except for localhost development endpoints.
+- Read-only private conversation history.
+- Read-only group conversation history.
+- Separate private/group conversation lists and filters.
+- Sending a new message to one selected private chat or group.
+- Broadcast campaigns to selected or all eligible private users/groups.
 
-The Telegram admin controls are also available:
+The panel must not expose memory, user preferences, group settings, model/provider settings, API keys, or historical message edit/delete operations. Enforce this in API authorization and route design, not only in the frontend.
 
-```text
-/modeladd Display name | provider/model-id | https://provider.example/v1
-/modelbase MODEL_ID https://provider.example/v1
-/modelkey MODEL_ID API_KEY
-```
+## 5. Broadcast audience rules
 
-Use the web panel for API keys where possible. The private Telegram `/modelkey` command is restricted to administrators, its message is deleted after handling, and it is processed outside the durable message queue so plaintext credentials are not stored in queue payloads. Never send this command in a group.
+Private users must have started the bot and be registered. Known blocked, opted-out or suppressed users are excluded.
 
-## 6. Maintenance mode
+Groups must be registered, the bot must still be a member, and it must have permission to send. Groups where the bot was kicked, banned or removed are excluded.
 
-Administrators can toggle Maintenance from the web panel's Models section or from the Telegram `/admin` menu. It uses one shared D1 setting. While enabled, normal user messages are rejected before onboarding, preference flows, or AI work can be added. Administrators retain access to management commands.
+A global campaign is the union of eligible private users and groups. Snapshot the audience at confirmation, display exact counts, require explicit confirmation, deliver through Queue, respect Telegram flood limits and `retry_after`, and persist sent/failed/skipped/blocked results. Telegram does not provide a complete preflight API for discovering every user who blocked the bot; learn that state from delivery failures.
 
-## 7. Queue and Telegram behavior
+## 6. Safe migration from the current deployment
 
-- Ordinary messages and slash commands are placed in the durable queue. The sensitive `/modelkey` command is the exception.
-- Messages in the same chat are serialized in Telegram update order using D1 conversation locks and pending-update records.
-- Different chats can be processed concurrently, so one slow conversation does not hold up other users.
-- Private chats receive a typing indicator and a temporary hourglass reaction as soon as a message is accepted by the queue; the hourglass is removed after processing. Group typing is started only after the message actually addresses Nyra, so unrelated group messages do not make the bot appear busy.
-- Telegram 429 responses respect `retry_after` up to the configured retry ceiling. Send and edit errors are logged separately; duplicate no-op edits are treated as successful.
-- Streaming edits are throttled to avoid flooding Telegram while keeping replies visibly incremental.
+The current repository may still contain the old D1 model catalog, encrypted provider credentials, Cloudflare AI binding and legacy variables. Do not remove production values as a documentation cleanup step.
 
-## 8. Local validation
+Before rollout:
+1. Audit all source references and identify the actual production configuration.
+2. Back up the current D1 database and record row counts for retained data.
+3. Add and test the new Groq secret without exposing it.
+4. Implement and verify the Durable Object bindings and migration declarations.
+5. Migrate retained memory/conversation data without editing historical migrations.
+6. Verify staging behavior and the rollback strategy.
+7. Only after the new code is deployed and verified, remove obsolete AI secrets/vars and obsolete catalog state using a reviewed forward-only migration.
+
+Never reset production D1, delete user data, rotate Telegram secrets, or deploy as part of this documentation task.
+
+## 7. Validation
+
+The coding agent must run the repository's supported checks and report exact evidence:
 
 ```bash
 npm ci
@@ -128,8 +113,4 @@ npm run test:all
 ./node_modules/.bin/wrangler deploy --dry-run
 ```
 
-Run `/status` after deployment to confirm the Worker build, model-key encryption configuration, and catalog status. Then send a test chat message: a successful status response alone does not prove that a provider key is valid.
-
-## 9. Migration note
-
-The model catalog and per-user model selection are added by D1 migration 25. Queue conversation locks and durable per-chat ordering are added by migrations 26 and 27. Migration 28 switches the built-in Cloudflare models to the native Workers AI binding and clears their obsolete REST Base URL placeholders. These migrations add model/queue tables and the user-selected-model column; they do not store provider keys in plaintext.
+The maintainer performs final real-Telegram tests separately. A passing dry-run or unit test is not proof of end-to-end Telegram delivery.
