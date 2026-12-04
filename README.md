@@ -2,7 +2,7 @@
 
 # ⚡ Nyra
 
-**A lightweight AI assistant for Telegram, powered by Cloudflare Workers.**
+**A lightweight Telegram-first AI assistant, powered by Cloudflare Workers.**
 
 [![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers-f38020.svg)](https://workers.cloudflare.com)
 [![TypeScript](https://img.shields.io/badge/Runtime-TypeScript-3178c6.svg)](src/index.ts)
@@ -12,27 +12,29 @@ English · [فارسی](README.fa.md)
 
 ---
 
-Nyra brings AI chat to Telegram with a simple serverless setup. Built and maintained by **MHDLabs**.
+Nyra is an MHDLabs project focused on a simple, reliable AI assistant for Telegram.
+
+## 🎯 Approved architecture
+
+The approved target architecture (2026-12-04) is intentionally narrow:
+
+- 🤖 One AI provider: Groq
+- 🧠 One fixed model: Qwen3.8 27B
+- 🔑 One or more Groq API keys coordinated by a Durable Object
+- ⚡ Direct fast path for ordinary messages; Queue only for long tool and multi-step work
+- 🧩 Validated tool calling through one internal tool registry
+- 💬 Telegram Messenger/Outbox for reliable send, edit and retry handling
+- 🧠 Separate personal memory and shared group memory
+- 👥 Verified group administrators can manage only their own group's shared memory
+- 🗂️ External admin panel for read-only conversation history and outbound messages/broadcasts
+
+The target is documented and planned; do not assume every item is already implemented. See the [Target Architecture Plan](docs/TARGET-ARCHITECTURE-PLAN.md), [Product Scope](docs/PRODUCT-SCOPE.md) and [Implementation Roadmap](docs/IMPROVEMENT-ROADMAP.md).
 
 ## 🚀 Deploy to Cloudflare
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/MHDLabs/Nyra)
 
-Deploy your Worker, configure the required secrets and open your Telegram bot. Send /start to get going.
-
-Configure the model catalog in the admin panel: users can select an enabled model, while provider keys stay encrypted server-side. Groq Qwen is the default; Cloudflare Qwen is the specific HTTP 429 fallback. See the [configuration guide](docs/CONFIGURATION.md) for the encryption secret and provider setup.
-
-## ✨ Features
-
-- 💬 AI conversations with streaming replies and per-user model selection
-- 🔐 Admin-managed OpenAI-compatible providers with encrypted API keys and a defined Groq 429 fallback
-- 🧠 Personal memory and customizable personalities
-- 🌐 Built-in web search
-- 🖼️ Image understanding and multi-image Telegram albums when supported by the configured model (up to 10 images)
-- 📎 Text and source-code file analysis (up to 512 KiB)
-- 👥 Private and group chats
-- 🛠️ Telegram admin tools and a separate [web admin panel](/admin-panel)
-- ☁️ Serverless runtime on Cloudflare Workers
+Deployment requirements and migration notes are documented in [Configuration](docs/CONFIGURATION.md). Do not remove existing production secrets or database state until the architecture migration is implemented and verified.
 
 ## 🧰 Development
 
