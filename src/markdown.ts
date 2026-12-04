@@ -1,4 +1,3 @@
-// @ts-nocheck — progressive domain typing (Task 7); refine in Task 10
 // Nyra — Markdown → Telegram MarkdownV2 conversion.
 //
 // Why this module exists: the model answers in Markdown, but Telegram does NOT

@@ -12,7 +12,7 @@ Set secrets with Wrangler or the Cloudflare dashboard. Never commit their values
 | `TELEGRAM_SECRET` | Random webhook/setup secret |
 | `ADMIN_PANEL_PASSWORD` | Authentication for the external conversation panel |
 | `GROQ_API_KEYS` | One or more Groq API keys for the fixed Qwen3.8 27B model |
-| Existing data-encryption secret, if still required by the audited runtime | Encryption of retained sensitive data; do not remove until code and stored data are audited |
+| `ADMIN_IDS` | Comma-separated numeric Telegram admin IDs — set as a SECRET, never tracked in `wrangler.toml` or git. Set it before deploying a build that removes the old tracked value, or admin commands will be disabled. Verify with `GET /status` after deploy. |
 
 ### Groq keys
 
@@ -63,7 +63,7 @@ The target architecture uses:
 - Cloudflare Queues only for long-running tool continuations, heavy file/media work and other bounded multi-step jobs.
 - A persistent Outbox for Telegram delivery state and message IDs.
 
-Use Wrangler Durable Object bindings and migrations according to the installed Wrangler/runtime version. Do not invent class names or migration tags before the implementation is reviewed. Queue delivery is at-least-once; consumers must be idempotent.
+Implemented bindings (see `wrangler.toml`): `GROQ_KEY_MANAGER` → `GroqKeyManagerDO` (globally named), `CONVERSATION_DO` → `ConversationDO` (named per conversation), migration tag `v1` declaring both classes. Queue delivery is at-least-once; consumers must be idempotent.
 
 Ordinary short messages must not be sent through a queue simply because they arrived at the webhook. A bounded fast path handles normal turns; only long work is handed off.
 
@@ -98,7 +98,7 @@ Before rollout:
 4. Implement and verify the Durable Object bindings and migration declarations.
 5. Migrate retained memory/conversation data without editing historical migrations.
 6. Verify staging behavior and the rollback strategy.
-7. Only after the new code is deployed and verified, remove obsolete AI secrets/vars and obsolete catalog state using a reviewed forward-only migration.
+7. Only after the new code is deployed and verified, remove obsolete AI secrets/vars and obsolete catalog state using a reviewed forward-only migration. (This branch already removes the retired `[ai]` binding, `AI_*` vars, and the tracked `ADMIN_IDS` value from configuration; the `ADMIN_IDS` secret and `GROQ_API_KEYS` secret must be set by the owner before deploy — see §1.)
 
 Never reset production D1, delete user data, rotate Telegram secrets, or deploy as part of this documentation task.
 

@@ -1,4 +1,3 @@
-// @ts-nocheck — progressive domain typing (Task 7); refine in Task 10
 // Shared generic strings used by more than one feature. Feature-specific text
 // belongs in the domain modules, never here.
 export const CORE_MESSAGES = {

@@ -30,7 +30,6 @@
   "exclude": [
     "node_modules",
     "public",
-    "web-src",
     "test",
     "scripts"
   ]

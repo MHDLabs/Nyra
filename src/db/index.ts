@@ -19,7 +19,7 @@ export { parseUsageStats, updateUsageStatsAsync } from "./usage.js";
 
 export {
   getSetting, setSetting, getTriggerConfig, setTriggerFlag, setTriggerWords,
-  isGuestModeEnabled, detectGuestContext
+  detectGuestContext
 } from "./settings.js";
 
 export {

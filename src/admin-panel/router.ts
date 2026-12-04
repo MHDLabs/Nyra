@@ -2,6 +2,7 @@
 // Standalone web admin panel HTTP API — password-gated.
 import { now } from "../utils.js";
 import { sendMessageReturn } from "../telegram.js";
+import { parseGroqApiKeys } from "../groq/config.js";
 import { tg } from "../telegram.js";
 import {
   isPanelConfigured, verifyPassword, createSession, destroySession,
@@ -11,13 +12,9 @@ import {
 import {
   listPrivateChatUsers, listGroupChats, listChatMessages, logChatMessage
 } from "../db/chat-logs.js";
-import { blockUser, unblockUser } from "../db/users.js";
 import { isAdmin } from "../utils.js";
 import { ensureSchema } from "../db/schema.js";
-import { getAdminModelList, createCustomModel, updateModelAdmin, setModelApiKey, setDefaultModel, deleteCustomModel } from "../providers/registry.js";
-import { isMaintenanceMode, setMaintenanceMode } from "../db/maintenance.js";
 import { createBroadcast, calculateBroadcastTargets, startBroadcast, pauseBroadcast, resumeBroadcast, cancelBroadcast, listBroadcasts } from "../broadcast.js";
-import { listFailedUpdates, replayFailedUpdate } from "../dlq.js";
 
 function panelHtmlResponse(html) {
   return new Response(html, {
@@ -137,86 +134,17 @@ export async function routeAdminPanel(env, ctx, request, pathname) {
   }
 
 
-  // Central AI model catalog. API keys are write-only; responses contain metadata only.
-  if (path === "/admin-api/models" && request.method === "GET") {
-    try {
-      await ensureSchema(env);
-      return json(200, { models: await getAdminModelList(env) });
-    } catch (error) {
-      console.error("admin model list failed:", error instanceof Error ? error.message : String(error));
-      return json(500, { error: "models_unavailable" });
-    }
+  // Model/provider/key management is outside the panel's approved
+  // scope (conversation reading + outbound messaging only). Denied
+  // server-side, not merely hidden in the UI. Nyra uses one fixed
+  // Groq model; keys are configured only as the GROQ_API_KEYS secret.
+  if (path === "/admin-api/models" || path.startsWith("/admin-api/models/")) {
+    return json(403, { error: "forbidden_scope" });
   }
 
-  if (path === "/admin-api/models" && request.method === "POST") {
-    let body: any;
-    try { body = await request.json(); } catch { return json(400, { error: "invalid_json" }); }
-    try {
-      await ensureSchema(env);
-      const id = await createCustomModel(env, {
-        label: body.label, model: body.model, base_url: body.base_url,
-        user_selectable: body.user_selectable !== false,
-        supports_vision: body.supports_vision === true,
-        api_key: body.api_key
-      });
-      const models = await getAdminModelList(env);
-      return json(201, { ok: true, id, model: models.find((item) => item.id === id) || null });
-    } catch (error) {
-      return json(400, { error: error instanceof Error ? error.message : "model_create_failed" });
-    }
-  }
-
-  const modelMatch = path.match(/^\/admin-api\/models\/([A-Za-z0-9_-]{1,64})$/);
-  if (modelMatch && request.method === "PATCH") {
-    let body: any;
-    try { body = await request.json(); } catch { return json(400, { error: "invalid_json" }); }
-    try {
-      await ensureSchema(env);
-      const patch: any = {};
-      for (const field of ["label", "model", "base_url", "enabled", "user_selectable", "supports_vision"]) {
-        if (body[field] !== undefined) patch[field] = body[field];
-      }
-      if (Object.keys(patch).length) await updateModelAdmin(env, modelMatch[1], patch);
-      if (typeof body.api_key === "string" && body.api_key.trim()) await setModelApiKey(env, modelMatch[1], body.api_key);
-      if (body.is_default === true) {
-        const current = (await getAdminModelList(env)).find((item) => item.id === modelMatch[1]);
-        if (current && !current.is_default) await setDefaultModel(env, modelMatch[1]);
-      }
-      const models = await getAdminModelList(env);
-      return json(200, { ok: true, model: models.find((item) => item.id === modelMatch[1]) || null });
-    } catch (error) {
-      return json(400, { error: error instanceof Error ? error.message : "model_update_failed" });
-    }
-  }
-
-  if (modelMatch && request.method === "DELETE") {
-    try {
-      await ensureSchema(env);
-      await deleteCustomModel(env, modelMatch[1]);
-      return json(200, { ok: true });
-    } catch (error) {
-      return json(400, { error: error instanceof Error ? error.message : "model_delete_failed" });
-    }
-  }
-
-  if (path === "/admin-api/maintenance" && request.method === "GET") {
-    try {
-      await ensureSchema(env);
-      return json(200, { enabled: await isMaintenanceMode(env) });
-    } catch { return json(500, { error: "maintenance_status_unavailable" }); }
-  }
-
-  if (path === "/admin-api/maintenance" && request.method === "PATCH") {
-    let body: any;
-    try { body = await request.json(); } catch { return json(400, { error: "invalid_json" }); }
-    if (typeof body.enabled !== "boolean") return json(400, { error: "enabled_must_be_boolean" });
-    try {
-      await ensureSchema(env);
-      await setMaintenanceMode(env, body.enabled, 0);
-      return json(200, { ok: true, enabled: await isMaintenanceMode(env) });
-    } catch (error) {
-      return json(500, { error: error instanceof Error ? error.message : "maintenance_update_failed" });
-    }
+  // Maintenance is outside the panel's approved scope.
+  if (path === "/admin-api/maintenance") {
+    return json(403, { error: "forbidden_scope" });
   }
 
   // Durable inbox: listing never marks messages read; explicit open advances only to fetched inbound rows.
@@ -239,125 +167,27 @@ export async function routeAdminPanel(env, ctx, request, pathname) {
 
   // Durable broadcast campaigns: create a draft, preview recipient count, then explicitly start.
   if(path==="/admin-api/broadcasts"&&request.method==="GET"){try{await ensureSchema(env);const page=Math.min(Math.max(Number(url.searchParams.get("page"))||0,0),1000);return json(200,await listBroadcasts(env,page,20));}catch{return json(500,{error:"broadcasts_unavailable"});}}
-  if(path==="/admin-api/broadcasts"&&request.method==="POST"){let body;try{body=await request.json();}catch{return json(400,{error:"invalid_json"});}const message=String(body.message||"").trim(),targetType=String(body.target_type||"");if(!message||message.length>4000)return json(400,{error:"invalid_message"});if(!["all_users","active_users","all_chats"].includes(targetType))return json(400,{error:"invalid_target"});try{await ensureSchema(env);const adminId=Number(String(env.ADMIN_IDS||"").split(",")[0].trim());const created=await createBroadcast(env,adminId,message,targetType,null);const targets=await calculateBroadcastTargets(env,targetType,null);return json(201,{ok:true,broadcast_id:created.broadcastId,preview_count:targets.length});}catch(error){return json(400,{error:error instanceof Error?error.message:"broadcast_create_failed"});}}
+  if(path==="/admin-api/broadcasts"&&request.method==="POST"){let body;try{body=await request.json();}catch{return json(400,{error:"invalid_json"});}const message=String(body.message||"").trim(),targetType=String(body.target_type||"");if(!message||message.length>4000)return json(400,{error:"invalid_message"});if(!["all_users","active_users","all_chats","selected_private","selected_groups","all_private","all_groups","global"].includes(targetType))return json(400,{error:"invalid_target"});const targetFilter=Array.isArray(body.recipient_ids)?JSON.stringify(body.recipient_ids):(typeof body.target_filter==="string"?body.target_filter:null);try{await ensureSchema(env);const adminId=Number(String(env.ADMIN_IDS||"").split(",")[0].trim());const created=await createBroadcast(env,adminId,message,targetType,targetFilter);const targets=await calculateBroadcastTargets(env,targetType,null);return json(201,{ok:true,broadcast_id:created.broadcastId,preview_count:targets.length});}catch(error){return json(400,{error:error instanceof Error?error.message:"broadcast_create_failed"});}}
   const broadcastPrefix="/admin-api/broadcasts/";
   const broadcastId=path.startsWith(broadcastPrefix)?path.slice(broadcastPrefix.length):"";
   const broadcastMatch=/^[A-Za-z0-9_-]{1,64}$/.test(broadcastId)?[null,broadcastId]:null;
   if(broadcastMatch&&request.method==="POST"){try{await ensureSchema(env);const adminId=Number(String(env.ADMIN_IDS||"").split(",")[0].trim());const result=await startBroadcast(env,ctx,broadcastMatch[1],adminId);return json(202,{ok:true,total_count:result.totalCount});}catch(error){return json(400,{error:error instanceof Error?error.message:"broadcast_start_failed"});}}
   if(broadcastMatch&&request.method==="PATCH"){let body;try{body=await request.json();}catch{return json(400,{error:"invalid_json"});}try{const adminId=Number(String(env.ADMIN_IDS||"").split(",")[0].trim());let result;if(body.action==="pause")result=await pauseBroadcast(env,broadcastMatch[1],adminId);else if(body.action==="resume")result=await resumeBroadcast(env,ctx,broadcastMatch[1],adminId);else if(body.action==="cancel")result=await cancelBroadcast(env,broadcastMatch[1],adminId);else return json(400,{error:"invalid_action"});return json(200,{ok:true,...result});}catch(error){return json(400,{error:error instanceof Error?error.message:"broadcast_update_failed"});}}
 
-  // GET /admin-api/users
-  if (path === "/admin-api/users" && request.method === "GET") {
-    const rows = await listPrivateChatUsers(env, {
-      q: url.searchParams.get("q") || "",
-      limit: url.searchParams.get("limit"),
-      offset: url.searchParams.get("offset")
-    });
-    return json(200, { users: rows });
-  }
-
-  // GET /admin-api/users/:id
-  const userMatch = path.match(/^\/admin-api\/users\/(-?\d+)$/);
-  if (userMatch && request.method === "GET") {
-    const id = Number(userMatch[1]);
-    const row = await env.DB.prepare(
-      "SELECT telegram_id, first_name, last_name, username, preferred_name, language_code, locale, personality_id, " +
-      "memory_mode, memory_data, custom_instructions, usage_stats, msg_counter, onboarding_completed, " +
-      "created_at, last_seen_at, updated_at FROM users WHERE telegram_id = ?"
-    ).bind(id).first();
-    if (!row) return json(404, { error: "not_found" });
-    let blocked = false;
-    try {
-      const b = await env.DB.prepare("SELECT 1 AS x FROM blocked_users WHERE telegram_id = ?").bind(id).first();
-      blocked = !!(b && b.x);
-    } catch (e) {}
-    // Never expose encrypted API keys
-    return json(200, {
-      user: row,
-      blocked: blocked,
-      memory: safeParse(row.memory_data),
-      usage: safeParse(row.usage_stats)
-    });
-  }
-
-  // PATCH /admin-api/users/:id
-  if (userMatch && request.method === "PATCH") {
-    const id = Number(userMatch[1]);
-    let body;
-    try { body = await request.json(); } catch (e) { return json(400, { error: "invalid_json" }); }
-    const sets: any[] = [];
-    const binds: any[] = [];
-    function setCol(col, val) { sets.push(col + " = ?"); binds.push(val); }
-    if (body.preferred_name !== undefined) setCol("preferred_name", String(body.preferred_name || "").slice(0, 64));
-    if (body.locale !== undefined) setCol("locale", String(body.locale || "").slice(0, 16));
-    if (body.personality_id !== undefined) setCol("personality_id", String(body.personality_id || "default").slice(0, 64));
-    if (body.memory_mode !== undefined) setCol("memory_mode", String(body.memory_mode || "normal").slice(0, 16));
-    if (body.custom_instructions !== undefined) setCol("custom_instructions", body.custom_instructions ? String(body.custom_instructions).slice(0, 2000) : null);
-    try {
-      if (sets.length) {
-        sets.push("updated_at = ?");
-        binds.push(now());
-        binds.push(id);
-        await env.DB.prepare("UPDATE users SET " + sets.join(", ") + " WHERE telegram_id = ?").bind(...binds).run();
-      }
-      if (body.blocked === true) {
-        if (isAdmin(env, id)) return json(400, { error: "cannot_block_admin" });
-        await blockUser(env, id, 0, "admin panel");
-      } else if (body.blocked === false) {
-        await unblockUser(env, id);
-      }
-    } catch (e) {
-      console.error("admin PATCH user failed:", e.message);
-      return json(500, { error: "update_failed" });
-    }
-    return json(200, { ok: true });
-  }
-
-  // GET /admin-api/users/:id/messages  (private chat archive)
-  const userMsgs = path.match(/^\/admin-api\/users\/(-?\d+)\/messages$/);
-  if (userMsgs && request.method === "GET") {
-    const id = Number(userMsgs[1]);
-    const messages = await listChatMessages(env, id, {
-      limit: url.searchParams.get("limit"),
-      before_id: url.searchParams.get("before_id")
-    });
-    return json(200, { chat_id: id, chat_type: "private", messages: messages });
-  }
-
-  // GET /admin-api/users/:id/avatar
-  const avatarMatch = path.match(/^\/admin-api\/users\/(-?\d+)\/avatar$/);
-  if (avatarMatch && request.method === "GET") {
-    const id = Number(avatarMatch[1]);
-    try {
-      const photos = await tg(env, "getUserProfilePhotos", { user_id: id, limit: 1 });
-      if (!photos || !photos.ok || !photos.result || !photos.result.total_count) {
-        return new Response(null, { status: 404 });
-      }
-      const sizes = photos.result.photos[0];
-      const best = sizes[sizes.length - 1];
-      const file = await tg(env, "getFile", { file_id: best.file_id });
-      if (!file || !file.ok || !file.result || !file.result.file_path) {
-        return new Response(null, { status: 404 });
-      }
-      const filePath = file.result.file_path;
-      const tgUrl = "https://api.telegram.org/file/bot" + env.TELEGRAM_BOT_TOKEN + "/" + filePath;
-      const img = await fetch(tgUrl);
-      if (!img.ok) return new Response(null, { status: 404 });
-      return new Response(img.body, {
-        status: 200,
-        headers: {
-          "content-type": img.headers.get("content-type") || "image/jpeg",
-          "cache-control": "private, max-age=300"
-        }
-      });
-    } catch (e) {
-      return new Response(null, { status: 404 });
-    }
+  // User profiles, memory, preferences and settings are outside the
+  // panel's approved scope. Conversation history for a user remains
+  // available via /admin-api/users/:id/messages below (read-only).
+  // Denied server-side, not merely hidden in the UI.
+  if (path === "/admin-api/users" || path.match(/^\/admin-api\/users\/(-?\d+)(\/avatar)?$/)) {
+    return json(403, { error: "forbidden_scope" });
   }
 
   const groupPathPrefix="/admin-api/groups/";
   const groupIdText=path.startsWith(groupPathPrefix)?path.slice(groupPathPrefix.length):"";
   if(request.method==="PATCH"&&/^-?[0-9]+$/.test(groupIdText)){
+    return json(403, { error: "forbidden_scope" });
+  }
+  if(false && request.method==="PATCH"&&/^-?[0-9]+$/.test(groupIdText)){
     let body;try{body=await request.json();}catch{return json(400,{error:"invalid_json"});}
     if(typeof body.enabled!=="boolean")return json(400,{error:"enabled_must_be_boolean"});
     try{const result=await env.DB.prepare("UPDATE chats SET enabled=?,mode=?,disabled_by_admin=?,updated_at=? WHERE chat_id=? AND chat_type IN ('group','supergroup')").bind(body.enabled?1:0,body.enabled?"enabled":"disabled",body.enabled?0:1,now(),Number(groupIdText)).run();if(!result?.meta||result.meta.changes===0)return json(404,{error:"group_not_found"});return json(200,{ok:true,enabled:body.enabled});}catch(error){return json(500,{error:"group_update_failed"});}
@@ -409,10 +239,11 @@ export async function routeAdminPanel(env, ctx, request, pathname) {
     }
   }
 
-  if(path==="/admin-api/failed-updates"&&request.method==="GET"){try{const data=await listFailedUpdates(env,Math.min(Number(url.searchParams.get("limit"))||30,100),0);return json(200,data);}catch(error){return json(500,{error:"failed_updates_unavailable"});}}
-  const failedPrefix="/admin-api/failed-updates/",failedSuffix="/replay";
-  const failedId=path.startsWith(failedPrefix)&&path.endsWith(failedSuffix)?path.slice(failedPrefix.length,-failedSuffix.length):"";
-  if(request.method==="POST"&&/^[0-9]+$/.test(failedId)){const ok=await replayFailedUpdate(env,Number(failedId));return ok?json(202,{ok:true}):json(400,{error:"replay_failed"});}
+  // Failed-update replay is unrelated maintenance, outside the
+  // panel's approved scope.
+  if (path === "/admin-api/failed-updates" || path.startsWith("/admin-api/failed-updates/")) {
+    return json(403, { error: "forbidden_scope" });
+  }
 
   // GET /admin-api/stats
   if (path === "/admin-api/stats" && request.method === "GET") {
@@ -420,15 +251,15 @@ export async function routeAdminPanel(env, ctx, request, pathname) {
       await ensureSchema(env);
       const users = await env.DB.prepare("SELECT COUNT(*) AS c FROM users").first();
       const logs = await env.DB.prepare("SELECT COUNT(*) AS c FROM chat_logs").first();
-      const models = await getAdminModelList(env);
-      const defaultModel = models.find((item) => item.enabled && item.is_default && item.has_api_key);
+      let groqConfigured = false;
+      try { groqConfigured = parseGroqApiKeys(env.GROQ_API_KEYS).length > 0; } catch {}
       const conversations = await env.DB.prepare("SELECT COUNT(DISTINCT chat_id) AS c FROM chat_logs").first();
       const unread = await env.DB.prepare("SELECT COUNT(*) AS c FROM chat_logs cl LEFT JOIN inbox_read_cursors rc ON rc.chat_id=cl.chat_id WHERE cl.role='user' AND cl.id>COALESCE(rc.last_read_log_id,0)").first();
       const pending = await env.DB.prepare("SELECT COUNT(*) AS c FROM queue_pending_updates WHERE status=0").first();
       const failed = await env.DB.prepare("SELECT COUNT(*) AS c FROM failed_updates WHERE replayed_at IS NULL").first();
       const groups = await env.DB.prepare("SELECT COUNT(*) AS c FROM chats WHERE chat_type IN ('group','supergroup') AND enabled=1").first();
       const migration = await env.DB.prepare("SELECT MAX(id) AS version FROM schema_migrations").first();
-      return json(200, { users:users&&users.c||0, chat_logs:logs&&logs.c||0, conversations:conversations&&conversations.c||0, unread:unread&&unread.c||0, pending_updates:pending&&pending.c||0, failed_updates:failed&&failed.c||0, active_groups:groups&&groups.c||0, schema_version:migration&&migration.version||0, ai_model:defaultModel?defaultModel.label:null, ai_configured:!!defaultModel, configured_models:models.filter((item)=>item.enabled&&item.has_api_key).length });
+      return json(200, { users:users&&users.c||0, chat_logs:logs&&logs.c||0, conversations:conversations&&conversations.c||0, unread:unread&&unread.c||0, pending_updates:pending&&pending.c||0, failed_updates:failed&&failed.c||0, active_groups:groups&&groups.c||0, schema_version:migration&&migration.version||0, ai_model:"Groq Qwen3.8 27B", ai_configured:groqConfigured });
     } catch (e) {
       return json(500, { error: e.message });
     }

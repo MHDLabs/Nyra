@@ -10,10 +10,14 @@ describe("admin block helpers", () => {
     assert.doesNotMatch(src, /INSERT OR IGNORE INTO blocked_users \(telegram_id, created_at\)/);
   });
 
-  it("admin-panel router uses blockUser helper", () => {
+  it("admin-panel router denies forbidden scopes server-side", () => {
     const src = readFileSync(new URL("../src/admin-panel/router.ts", import.meta.url), "utf8");
-    assert.match(src, /blockUser\(env/);
-    assert.doesNotMatch(src, /created_at\) VALUES/);
+    assert.doesNotMatch(src, /blockUser\(env/);
+    assert.doesNotMatch(src, /providers\/registry/);
+    assert.match(src, /forbidden_scope/);
+    for (const path of ["/admin-api/models", "/admin-api/maintenance", "/admin-api/users", "/admin-api/failed-updates"]) {
+      assert.ok(src.includes(path), "router must deny " + path);
+    }
   });
 
   it("createSession refuses missing KV", () => {

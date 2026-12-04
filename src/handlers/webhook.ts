@@ -7,6 +7,7 @@ import { okResponse, constantTimeEqual } from "../utils.js";
 import { getWebhookSecret } from "../crypto.js";
 import { ensureSchema } from "../db.js";
 import { handleCallbackQuery } from "./callback.js";
+import { beginConversationTurn, completeConversationTurn } from "../durable/conversation-client.js";
 import { processMessage } from "./message.js";
 import { enqueueTelegramPhotoAlbum, isTelegramPhotoAlbumMessage } from "../media-groups.js";
 import { tg } from "../telegram.js";
@@ -261,6 +262,43 @@ export async function handleWebhook(request: Request, env: NyraEnv, ctx: WorkerC
     }
     return new Response("Service Unavailable", { status: 503 });
   }
+  // Fast path (private, text-only messages only): try to answer inline
+  // within a bounded budget. A "queued" outcome, a timeout, or any
+  // failure falls through to the durable Queue below — the pending
+  // record stays status=0, so the queued consumer still processes the
+  // update exactly once. On success the pending record is marked
+  // complete and the update is never enqueued, so the queue consumer
+  // cannot reprocess it (it skips non-pending records).
+  let fastCompleted = false;
+  const fastEligible = !!msgUpdate && msgUpdate.chat && msgUpdate.chat.type === "private"
+    && msgUpdate.from && !msgUpdate.from.is_bot
+    && typeof msgUpdate.text === "string" && msgUpdate.text.trim().length > 0
+    && !msgUpdate.photo && !msgUpdate.document && !msgUpdate.sticker
+    && !msgUpdate.animation && !msgUpdate.video && !msgUpdate.voice && !msgUpdate.audio;
+  if (fastEligible && updateId !== null) {
+    const conversationKey = "c:" + msgUpdate.chat.id;
+    const turn = await beginConversationTurn(env, conversationKey, updateId);
+    if (turn.ok) {
+      try {
+        const outcome = await Promise.race([
+          processMessage(env, ctx, msgUpdate, { fast: true }),
+          new Promise<"queued">((resolve) => setTimeout(() => resolve("queued"), 25000)),
+        ]);
+        if (outcome === "completed") {
+          await env.DB.prepare("UPDATE queue_pending_updates SET status=1, completed_at=? WHERE update_id=? AND status=0")
+            .bind(Math.floor(Date.now() / 1000), updateId).run();
+          await completeConversationTurn(env, conversationKey, turn.turnId, "completed");
+          fastCompleted = true;
+        } else {
+          await completeConversationTurn(env, conversationKey, turn.turnId, "queued");
+        }
+      } catch (error) {
+        console.error("Fast path failed, falling through to queue:", errorMessage(error));
+        try { await completeConversationTurn(env, conversationKey, turn.turnId, "queued"); } catch {}
+      }
+    }
+  }
+  if (fastCompleted) return okResponse();
   try {
     await env.NYRA_QUEUE.send({ update: update });
     // Kick off the visible typing indicator as soon as the durable queue accepts

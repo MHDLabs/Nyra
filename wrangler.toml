@@ -4,8 +4,9 @@ compatibility_date = "2025-01-01"
 compatibility_flags = ["nodejs_compat"]
 
 # One-click deploy provisions the Worker bindings and Telegram runtime.
-# Configure the shared model catalog after deployment from the admin panel.
-# Provider API keys are encrypted in D1 using NYRA_MODEL_ENCRYPTION_KEY.
+# AI is exactly one provider (Groq) and one fixed model (Qwen3.8 27B).
+# The only AI secret is GROQ_API_KEYS (see below); there is no model
+# catalog, no provider registry, and no Workers AI binding.
 
 # Expose the Worker on https://nyra.<your-subdomain>.workers.dev so it works
 # without any custom domain.
@@ -29,10 +30,6 @@ binding = "ASSETS"
 not_found_handling = "none"
 run_worker_first = ["/", "/webhook", "/setup", "/status", "/admin-panel", "/admin-panel/*", "/admin-api/*"]
 
-[ai]
-# Native Workers AI binding. Cloudflare models use env.AI.run() directly.
-binding = "AI"
-
 [triggers]
 # Self-healing (part of the zero-manual-setup flow): the scheduled handler
 # re-verifies the Telegram webhook registration and runs the KV-gated
@@ -40,22 +37,36 @@ binding = "AI"
 # uses 1 of the 5 cron triggers allowed per account on the free plan.
 crons = ["*/5 * * * *"]
 
-# Required secrets (never commit actual values):
+# Required secrets (never commit actual values; set with `wrangler secret put`):
 #   TELEGRAM_BOT_TOKEN — Telegram bot token from @BotFather
 #   TELEGRAM_SECRET — random webhook secret; also the X-Setup-Secret header for /setup
-#   NYRA_MODEL_ENCRYPTION_KEY — stable key for encrypted model-catalog provider credentials
 #   ADMIN_PANEL_PASSWORD — password for the standalone admin panel
-#   AI_API_KEY — legacy compatibility only; current provider keys live in the encrypted D1 model catalog
-# AI_MODEL and AI_BASE_URL remain legacy compatibility variables; the active model catalog is stored in D1.
+#   GROQ_API_KEYS — one or more Groq API keys, comma- or newline-delimited.
+#     The only AI secret. Keys are never stored in D1/KV, never logged, and
+#     never returned to clients. The GroqKeyManager Durable Object keeps
+#     only key indexes/fingerprints and health/cooldown state.
+#   ADMIN_IDS — comma-separated numeric Telegram user IDs with admin access
+#     (e.g. "123456789"). Set as a SECRET, never in [vars] or in git:
+#     a tracked value was removed from this file. Non-numeric entries are
+#     ignored; GET /status warns until at least one valid ID is set.
+#     Set ADMIN_IDS as a secret BEFORE deploying a build that removes the
+#     tracked value, or admin commands will be disabled (never lock out:
+#     verify with GET /status after deploy).
 
-[vars]
-# REQUIRED — the second deploy-flow prompt: comma-separated numeric Telegram
-# user IDs with admin access (e.g. ADMIN_IDS = "123456789"). Non-numeric
-# entries are ignored; GET /status warns until at least one valid ID is set.
-ADMIN_IDS = "7141112393"
-AI_MODEL = ""
-AI_BASE_URL = "https://api.openai.com/v1"
-AI_SUPPORTS_VISION = "false"
+# Durable Objects: key coordination (global) and per-conversation turn
+# ownership. Storage holds coordination state only; D1 remains the
+# durable application store. Classes are exported from src/index.ts.
+[[durable_objects.bindings]]
+name = "GROQ_KEY_MANAGER"
+class_name = "GroqKeyManagerDO"
+
+[[durable_objects.bindings]]
+name = "CONVERSATION_DO"
+class_name = "ConversationDO"
+
+[[migrations]]
+tag = "v1"
+new_classes = ["GroqKeyManagerDO", "ConversationDO"]
 
 # D1 database — no database_id on purpose: Wrangler's automatic provisioning
 # creates the database on `wrangler deploy` and writes its ID back into this
@@ -72,10 +83,11 @@ database_id = "2173aded-26b0-45f0-98b9-71ee1b39a18d"
 binding = "KV"
 id = "9e7579fee18e45a2865a1e4bf5495b99"
 
-# Queue: the Telegram webhook acks immediately and hands every update to this
-# queue. The consumer runs the full AI pipeline with the long wall time that
-# queue invocations allow (a webhook request itself would be capped at 30s of
-# post-response work via ctx.waitUntil).
+# Queue: long/multi-step work only (tool continuations, heavy processing).
+# Ordinary short messages use the webhook fast path. The consumer runs the
+# full AI pipeline with the long wall time that queue invocations allow
+# (a webhook request itself would be capped at 30s of post-response work
+# via ctx.waitUntil).
 [[queues.producers]]
 binding = "NYRA_QUEUE"
 queue = "nyra-updates"

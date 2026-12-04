@@ -18,8 +18,6 @@ The target product behavior is defined in [docs/PRODUCT-SCOPE.md](docs/PRODUCT-S
 ~~~bash
 npm ci
 npm run typecheck
-npm run typecheck:worker
-npm run typecheck:web
 npm run test:all
 ./node_modules/.bin/wrangler deploy --dry-run
 ~~~

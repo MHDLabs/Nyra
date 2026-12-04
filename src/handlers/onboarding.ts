@@ -6,6 +6,7 @@ import { now, escapeHtml, isAdmin } from "../utils.js";
 import { sendMessage, sendMessageReturn, answerCallback, editMessage, deleteMessage, buildInlineKeyboard, buildMainReplyKeyboard } from "../telegram.js";
 import { getUser, upsertUser } from "../db.js";
 import { t } from "../i18n/index.js";
+import { parseGroqApiKeys } from "../groq/config.js";
 
 const MAX_NAME_LENGTH = 50;
 const MAX_CUSTOM_INTRO = 2000;
@@ -249,8 +250,9 @@ async function promptCustomIntro(env: NyraEnv, chatId, userId, state) {
 
 async function promptDisclosure(env: NyraEnv, chatId, userId, state) {
   const locale = state.locale || "en-US";
-  const model = typeof env.AI_MODEL === "string" ? env.AI_MODEL.trim() : "";
-  const configured = !!(model && env.AI_API_KEY);
+  const model = "Groq Qwen3.8 27B";
+  let configured = false;
+  try { configured = parseGroqApiKeys(env.GROQ_API_KEYS).length > 0; } catch { configured = false; }
   const text = locale.startsWith("fa")
     ? "پیش از شروع، این موارد را بدانید:\n\n"
       + "• مدل و کلید سرویس هوش مصنوعی توسط مدیر سامانه تنظیم می‌شود.\n"

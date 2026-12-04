@@ -30,6 +30,7 @@ function fakeEnv(opts) {
   return {
     state, log, batched,
     ADMIN_IDS: String(ADMIN_ID),
+    TELEGRAM_BOT_TOKEN: "fake-token-for-tests",
     KV: { async get() { return null; }, async put() {} },
     DB: {
       prepare(sql) {
@@ -40,6 +41,9 @@ function fakeEnv(opts) {
           async first() {
             log.push({ sql: norm, args: this._args });
             if (norm.indexOf("FROM broadcasts WHERE broadcast_id") !== -1) return state.broadcast;
+            if (norm.indexOf("FROM blocked_users") !== -1) return null;
+            if (norm.indexOf("broadcast_suppressed FROM users") !== -1) return { broadcast_suppressed: 0 };
+            if (norm.indexOf("FROM chats WHERE chat_id") !== -1) return { enabled: 1 };
             return null;
           },
           async all() {
@@ -96,13 +100,19 @@ async function withFetch(impl, fn) {
 
 function okFetch() {
   return async function () {
-    return { ok: true, async json() { return { ok: true, result: { message_id: 1 } }; } };
+    return { ok: true, status: 200, async json() { return { ok: true, result: { message_id: 1 } }; } };
   };
 }
 
 function failFetch() {
   return async function () {
-    return { ok: true, async json() { return { ok: false, error_code: 400, description: "chat not found" }; } };
+    return { ok: true, status: 200, async json() { return { ok: false, error_code: 400, description: "chat not found" }; } };
+  };
+}
+
+function blockedFetch() {
+  return async function () {
+    return { ok: true, status: 403, async json() { return { ok: false, error_code: 403, description: "Forbidden: bot was blocked by the user" }; } };
   };
 }
 
@@ -279,6 +289,37 @@ test("processBroadcast records a rejected send as failed", async () => {
   assert.equal(env.state.broadcast.sent_count, 0);
   assert.equal(env.state.broadcast.failed_count, 2, "a Telegram error must count as failed");
   assert.equal(env.state.broadcast.status, "completed");
+});
+
+test("selected_private snapshots only the requested eligible users", async () => {
+  const env = fakeEnv({ targets: [{ telegram_id: 7, kind: "private" }] });
+  const rows = await calculateBroadcastTargets(env, "selected_private", JSON.stringify([7, 7, "not-a-number"]));
+  assert.equal(rows.length, 1);
+  const q = env.log[0].sql;
+  assert.ok(q.indexOf("IN (?,?)") !== -1 || q.indexOf("IN (") !== -1, q);
+  assert.ok(q.indexOf("broadcast_suppressed") !== -1, "suppressed users must be excluded: " + q);
+});
+
+test("global audience is the union of eligible private users and groups", async () => {
+  const env = fakeEnv();
+  const rows = await calculateBroadcastTargets(env, "global", null);
+  assert.ok(rows.length >= 2);
+  assert.ok(env.log.some((l) => l.sql.indexOf("FROM users") !== -1));
+  assert.ok(env.log.some((l) => l.sql.indexOf("FROM chats") !== -1));
+});
+
+test("a blocked recipient is recorded blocked and suppressed for future broadcasts", async () => {
+  const env = fakeEnv();
+  let queued = null;
+  const ctx = { waitUntil(p) { queued = p; } };
+  await withFetch(blockedFetch(), async () => {
+    await startBroadcast(env, ctx, "b1", ADMIN_ID);
+    await queued;
+  });
+  assert.equal(env.state.broadcast.failed_count, 2);
+  const blockedUpdates = env.log.filter((l) => l.sql.indexOf("SET status = 'blocked'") !== -1);
+  assert.equal(blockedUpdates.length, 2);
+  assert.ok(env.log.some((l) => l.sql.indexOf("broadcast_suppressed = 1") !== -1), "blocked state must be learned");
 });
 
 test("processBroadcast stops when the campaign is paused mid-flight", async () => {

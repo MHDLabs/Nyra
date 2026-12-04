@@ -81,7 +81,7 @@ test("buildContextMessages includes rolling history and clock in system", () => 
   assert.equal(messages[messages.length - 1].content, "how are you?");
 });
 
-test("chat summary uses the central AI client and persists the generated summary", async (t) => {
+test("chat summary uses the fixed Groq adapter and persists the generated summary", async (t) => {
   const originalFetch = globalThis.fetch;
   t.after(() => { globalThis.fetch = originalFetch; });
 
@@ -99,9 +99,8 @@ test("chat summary uses the central AI client and persists the generated summary
 
   const updates = [];
   const env = {
-    AI_BASE_URL: "https://provider.example/v1",
-    AI_MODEL: "summary-model",
-    AI_API_KEY: "central-test-key",
+    GROQ_API_KEYS: "gsk_test_key_aaaaaaaaaaaaaaaaaaaa",
+
     DB: {
       prepare(sql) {
         return {
@@ -125,9 +124,9 @@ test("chat summary uses the central AI client and persists the generated summary
   );
 
   assert.equal(requests.length, 1);
-  assert.equal(requests[0].url, "https://provider.example/v1/chat/completions");
-  assert.equal(requests[0].body.model, "summary-model");
-  assert.equal(requests[0].authorization, "Bearer central-test-key");
+  assert.equal(requests[0].url, "https://api.groq.com/openai/v1/chat/completions");
+  assert.equal(requests[0].body.model, "qwen/qwen3.8-27b");
+  assert.equal(requests[0].authorization, "Bearer " + 'gsk_test_key_aaaaaaaaaaaaaaaaaaaa');
   assert.equal(updates.length, 1);
   assert.match(updates[0].sql, /UPDATE chats SET summary =/);
   assert.equal(updates[0].args[0], "The group is discussing the project launch.");

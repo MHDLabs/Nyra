@@ -1,10 +1,11 @@
-// @ts-nocheck — progressive domain typing (Task 7); refine in Task 10
 // Nyra — memory: memory data handling, system prompts, personalities, consolidation.
 import { MEMORY_UPDATE_INTERVAL, MEMORY_MAX_CHARS, AI_REQUEST_TIMEOUT_MS, CONSOLIDATE_USER_TRUNCATE, CONSOLIDATE_ASSISTANT_TRUNCATE, PERSIAN_STYLE_RULES_PROMPT, DEFAULT_PERSONALITIES, RETIRED_PERSONALITY_IDS } from "./config.js";
 import { localeForUser, normalizeLocale, t } from "./i18n/index.js";
 import { now, truncate, escapeHtml, sanitizeMemoryString, sanitizeMemoryFact, dedupeArray, filterSubstrings } from "./utils.js";
 import { getUser } from "./db/users.js";
-import { generateCentralAI } from "./ai.js";
+import { runGroqTurn } from "./groq/runner.js";
+import { createGroqDeps } from "./groq/deps.js";
+import { getMemoryGeneration } from "./memory/group-memory.js";
 
 
 // Default reply language follows the user's saved locale instead of a global
@@ -63,8 +64,8 @@ function occasionHints(nowDate, timeZone) {
   const hints: any[] = [];
   try {
     const jParts = new Intl.DateTimeFormat("en-u-ca-persian", { timeZone: timeZone, month: "numeric", day: "numeric" }).formatToParts(nowDate);
-    const jM = parseInt((jParts.find(function (p) { return p.type === "month"; }) || {}).value, 10);
-    const jD = parseInt((jParts.find(function (p) { return p.type === "day"; }) || {}).value, 10);
+    const jM = parseInt((jParts.find(function (p) { return p.type === "month"; }) || {}).value || "0", 10);
+    const jD = parseInt((jParts.find(function (p) { return p.type === "day"; }) || {}).value || "0", 10);
     const jalali = {
       "11": "Nowruz (Persian New Year)", "1/2": "Nowruz holiday", "1/3": "Nowruz holiday", "1/4": "Nowruz holiday",
       "1/12": "Islamic Republic Day (Iran)", "1/13": "Sizdah Bedar",
@@ -75,8 +76,8 @@ function occasionHints(nowDate, timeZone) {
   } catch (e) {}
   try {
     const hParts = new Intl.DateTimeFormat("en-u-ca-islamic", { timeZone: timeZone, month: "numeric", day: "numeric" }).formatToParts(nowDate);
-    const hM = parseInt((hParts.find(function (p) { return p.type === "month"; }) || {}).value, 10);
-    const hD = parseInt((hParts.find(function (p) { return p.type === "day"; }) || {}).value, 10);
+    const hM = parseInt((hParts.find(function (p) { return p.type === "month"; }) || {}).value || "0", 10);
+    const hD = parseInt((hParts.find(function (p) { return p.type === "day"; }) || {}).value || "0", 10);
     const hijri = {
       "1/1": "Islamic New Year", "1/10": "Ashura",
       "3/12": "Mawlid (approx.)",
@@ -148,17 +149,28 @@ function formatHistoryTimestamp(createdAt, timezone) {
   }
 }
 
-export function parseMemoryData(raw) {
+export type MemoryData = {
+  preferred_name?: string;
+  communication_style?: string;
+  interests?: string[];
+  tools?: string[];
+  projects?: string[];
+  explicit_facts?: string[];
+  last_updated?: string | number;
+  [key: string]: unknown;
+};
+
+export function parseMemoryData(raw): MemoryData {
   if (!raw) return {};
   try {
     const parsed = JSON.parse(raw);
     if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return {};
-    return parsed;
+    return parsed as MemoryData;
   } catch (err) { return {}; }
 }
 
-export function serializeMemoryData(data) {
-  const cleaned = {};
+export function serializeMemoryData(data: MemoryData) {
+  const cleaned: MemoryData = {};
   const pn = sanitizeMemoryString(data.preferred_name);
   if (pn) cleaned.preferred_name = pn;
   const cs = sanitizeMemoryString(data.communication_style);
@@ -382,17 +394,17 @@ export async function consolidateMemory(env, user, recentContext, exchange) {
     : "";
   const prompt = "You maintain a compact structured memory about a single user. Return ONLY valid JSON with these fields:\n- preferred_name (string, if known)\n- communication_style (string, short)\n- interests (array of strings)\n- tools (array of strings)\n- projects (array of strings)\n- explicit_facts (array of strings)\n\nRules:\n" + modeInstructions + "\nKeep the total JSON under 2500 characters. Do not duplicate existing entries. Never include newlines inside string values. If nothing new, return the current memory unchanged." + groupRule + "\n\nCurrent memory (belongs to CURRENT_USER only):\n" + JSON.stringify(currentMemory) + "\n\nRecent conversation:\n" + convo + "\n\nLatest exchange:\nCURRENT_USER: " + userPart + "\nNyra: " + assistantPart + "\n\nReturn only the JSON object, nothing else.";
   try {
-    const result = await generateCentralAI(env, [
+    const result = await runGroqTurn(createGroqDeps(env), env, [
       { role: "system", content: "You output only valid JSON. No markdown, no explanation." },
       { role: "user", content: prompt }
-    ], { max_tokens: 1000, temperature: 0.3 }, AI_REQUEST_TIMEOUT_MS);
-    if (!result || !result.text) return;
+    ], { maxTokens: 1000, temperature: 0.3, timeoutMs: AI_REQUEST_TIMEOUT_MS, toolsEnabled: false });
+    if (!result || result.kind !== "answer" || !result.text) return;
     const cleaned = result.text.replace(/```json\n?/g, "").replace(/```\n?/g, "").trim();
     let parsed;
     try { parsed = JSON.parse(cleaned); } catch (err) { return; }
     if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return;
     if (mode === "minimal") {
-      const minimal = {};
+      const minimal: MemoryData = {};
       if (parsed.preferred_name) minimal.preferred_name = parsed.preferred_name;
       if (Array.isArray(parsed.explicit_facts) && parsed.explicit_facts.length > 0) minimal.explicit_facts = parsed.explicit_facts;
       minimal.last_updated = now();
@@ -410,7 +422,7 @@ export async function consolidateMemory(env, user, recentContext, exchange) {
   } catch (err) { console.error("Memory consolidation failed:", err.message); }
 }
 
-export async function consolidateChatSummary(env, chat, userId, recentContext, exchange) {
+export async function consolidateChatSummary(env, chat, userId, recentContext, exchange, expectedGeneration?: number) {
   if (!chat) return;
   const currentSummary = chat.summary || "";
   const convo = recentContext.map(function (m) {
@@ -421,14 +433,21 @@ export async function consolidateChatSummary(env, chat, userId, recentContext, e
   const assistantPart = truncate(exchange.assistant, CONSOLIDATE_ASSISTANT_TRUNCATE);
   const prompt = "Summarize the chat context in 2-3 short sentences. Focus on the current topic, general tone, and any important ongoing discussion. This is shared group context, not any single person's profile. Output only the summary.\n\nCurrent summary: " + (currentSummary || "(none)") + "\n\nRecent conversation:\n" + convo + "\n\nLatest exchange:\nUser: " + userPart + "\nNyra: " + assistantPart;
   try {
-    const result = await generateCentralAI(env, [
+    const result = await runGroqTurn(createGroqDeps(env), env, [
       { role: "system", content: "You output very short chat summaries. Be extremely concise." },
       { role: "user", content: prompt }
-    ], { max_tokens: 200, temperature: 0.3 }, AI_REQUEST_TIMEOUT_MS);
-    if (result && result.text && result.text.trim().length > 0 && result.text.trim() !== currentSummary) {
+    ], { maxTokens: 200, temperature: 0.3, timeoutMs: AI_REQUEST_TIMEOUT_MS, toolsEnabled: false });
+    if (result && result.kind === "answer" && result.text && result.text.trim().length > 0 && result.text.trim() !== currentSummary) {
+      // Generation guard: a group-memory clear bumps the generation; a
+      // stale consolidation queued before the clear must not repopulate
+      // derived summaries.
+      if (expectedGeneration !== undefined) {
+        const currentGeneration = await getMemoryGeneration(env.DB, chat.chat_id);
+        if (currentGeneration !== expectedGeneration) return;
+      }
       await env.DB.prepare("UPDATE chats SET summary = ?, updated_at = ? WHERE chat_id = ?").bind(truncate(result.text.trim(), 500), now(), chat.chat_id).run();
     }
-  } catch (err) {}
+  } catch (err) { console.error("Chat summary consolidation failed:", (err as Error).message); }
 }
 
 export async function incrementMessageCount(env, userId) {

@@ -1,10 +1,9 @@
-// @ts-nocheck — progressive domain typing (Task 7); refine in Task 10
 // Nyra — Telegram menus for settings, memory, personalities, usage, and privacy.
 import { truncate, escapeHtml, isAdmin } from "./utils.js";
 import { sendMessage, editMessage, buildInlineKeyboard } from "./telegram.js";
 import { getUser, parseUsageStats } from "./db.js";
 import { formatMemoryForUser, listAvailablePersonalities } from "./memory.js";
-import { getSelectableModels } from "./providers/registry.js";
+import { parseGroqApiKeys } from "./groq/config.js";
 
 export async function showNoConnectionMessage(env, chatId, isGroup) {
   if (isGroup) return;
@@ -17,16 +16,13 @@ export async function showNoConnectionMessage(env, chatId, isGroup) {
 
 export async function showSettingsMenu(env, chatId, messageId, userId) {
   const user = await getUser(env, userId);
-  const hasCI = !!(user && user.custom_instructions && user.custom_instructions.length > 0);
+  const hasCI = !!(user && user.custom_instructions && String(user.custom_instructions).length > 0);
   const loc = (user && user.locale) || "en-US";
   const fa = String(loc).startsWith("fa");
-  let selectableModels: any[] = [];
-  try { selectableModels = await getSelectableModels(env, userId); } catch (error) {}
-  const chosenModel = selectableModels.find(model => user && user.selected_model_id === model.id)
-    || selectableModels.find(model => model.is_default);
-  const model = chosenModel ? chosenModel.label : "";
+  let configured = false;
+  try { configured = parseGroqApiKeys(env.GROQ_API_KEYS).length > 0; } catch { configured = false; }
+  const model = "Groq Qwen3.8 27B";
   const memoryMode = (user && user.memory_mode) || "normal";
-  const configured = !!model;
   const lines = fa
     ? ["<b>⚙️ تنظیمات</b>", "",
        "مدل مرکزی: " + (configured ? "<code>" + escapeHtml(model) + "</code>" : "<i>پیکربندی نشده</i>"),
@@ -37,7 +33,6 @@ export async function showSettingsMenu(env, chatId, messageId, userId) {
        "Memory: " + escapeHtml(memoryMode),
        "Language: " + escapeHtml(loc)];
   const rows = [
-    [{ text: fa ? "🤖 انتخاب مدل" : "🤖 Choose Model", callback_data: "set:model" }],
     [{ text: fa ? "🎭 شخصیت‌ها" : "🎭 Personalities", callback_data: "set:pers" }],
     [
       { text: fa ? "🧠 حافظه" : "🧠 Memory", callback_data: "set:mem" },
@@ -61,7 +56,7 @@ export async function showPersonalitiesForUser(env, chatId, messageId, userId) {
   const { builtins, customs } = await listAvailablePersonalities(env, userId);
   const current = (user && user.personality_id) || "default";
   const lines = ["<b>Choose Personality</b>", ""];
-  const rows = [];
+  const rows: any[] = [];
   for (const personality of builtins) {
     rows.push([{ text: personality.name + (personality.id === current ? " ✓" : ""), callback_data: "pers:set:" + personality.id }]);
   }
@@ -76,7 +71,7 @@ export async function showMyPersonalities(env, chatId, messageId, userId) {
   const user = await getUser(env, userId);
   const current = (user && user.personality_id) || "default";
   const lines = ["<b>My Personalities</b>", ""];
-  const rows = [];
+  const rows: any[] = [];
   if (!customs.length) lines.push("You have no custom personalities yet.");
   for (const personality of customs) {
     rows.push([{ text: personality.name + (personality.id === current ? " ✓" : ""), callback_data: "myp:view:" + personality.rawId }]);
@@ -87,7 +82,7 @@ export async function showMyPersonalities(env, chatId, messageId, userId) {
 }
 
 export async function showPersonalityDetail(env, chatId, messageId, userId, rawId) {
-  let personality = null;
+  let personality: any = null;
   try {
     personality = await env.DB.prepare("SELECT * FROM custom_personalities WHERE personality_id = ? AND telegram_id = ? AND enabled = 1").bind(rawId, userId).first();
   } catch (error) {}

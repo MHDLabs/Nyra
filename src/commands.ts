@@ -1,4 +1,3 @@
-// @ts-nocheck — progressive domain typing (Task 7); refine in Task 10
 // Nyra — Telegram commands for settings, memory, personalities, and administration.
 import { RATE_LIMIT_ADMIN_PER_MIN, MAX_PERSONALITIES, MAX_PERSONALITY_PROMPT, MAX_PERSONALITY_DESC, ONBOARDING_MAX_NAME_LENGTH } from "./config.js";
 import { now, escapeHtml, generateShortId, isAdmin, checkRateLimit } from "./utils.js";
@@ -7,13 +6,18 @@ import { getUser, upsertUser } from "./db.js";
 import { parseMemoryData, serializeMemoryData, formatMemoryForUser } from "./memory.js";
 import { t } from "./i18n/index.js";
 import { startOnboarding, getOnboardingState } from "./handlers/onboarding.js";
+import { showGroupMemoryMenu } from "./handlers/group-memory-flow.js";
 import { isMaintenanceMode } from "./db/maintenance.js";
 import { getTriggerConfig, setTriggerFlag, setTriggerWords } from "./db/settings.js";
 import { getConfiguredReactions, getAllowedReactions } from "./reactions.js";
 import { showSettingsMenu, showPersonalitiesForUser, showUsage } from "./menus.js";
 import { createBroadcast, startBroadcast, listBroadcasts } from "./broadcast.js";
-import { getAdminModelList, getSelectableModels, setModelApiKey, updateModelAdmin } from "./providers/registry.js";
 import { deleteMessage } from "./telegram.js";
+import { parseGroqApiKeys } from "./groq/config.js";
+
+function groqKeysConfigured(env: Record<string, unknown>): boolean {
+  try { return parseGroqApiKeys(env.GROQ_API_KEYS).length > 0; } catch { return false; }
+}
 async function handleStartCommand(env, chatId, userId, from, isGroup, startPayload) {
   if (isGroup) {
     const user = await getUser(env, userId);
@@ -29,14 +33,12 @@ async function handleStartCommand(env, chatId, userId, from, isGroup, startPaylo
     return;
   }
 
-  const locale = user.locale || "en-US";
+  const locale = String(user.locale || "en-US");
   const name = user.preferred_name || user.first_name || "";
   let msg = name ? t(locale, "commands.start.greeting", { name }) : t(locale, "commands.start.greeting_anon");
-  if (env.AI_MODEL) {
-    msg += "\n\n" + (locale.startsWith("fa")
-      ? ("مدل مرکزی: <b>" + escapeHtml(env.AI_MODEL) + "</b>")
-      : ("Central model: <b>" + escapeHtml(env.AI_MODEL) + "</b>"));
-  }
+  msg += "\n\n" + (locale.startsWith("fa")
+    ? "مدل: <b>Groq Qwen3.8 27B</b>"
+    : "Model: <b>Groq Qwen3.8 27B</b>");
 
   // Deep-link payload from /start <payload> (referral, campaign, etc.)
   const payload = String(startPayload || "").trim().slice(0, 64);
@@ -54,7 +56,7 @@ async function handleStartCommand(env, chatId, userId, from, isGroup, startPaylo
 
 async function handleHelpCommand(env, chatId, userId, isGroup) {
   const user = await getUser(env, userId);
-  const locale = user?.locale || "en-US";
+  const locale = String(user?.locale || "en-US");
   const fa = locale.startsWith("fa");
   if (isGroup) {
     const lines = fa
@@ -263,7 +265,7 @@ async function privateOnlyNotice(env, chatId, userId) {
 const GROUP_COMMANDS = new Set(["start", "help"]);
 const PRIVATE_ONLY_COMMANDS = new Set([
   "settings", "personality", "memory", "forget", "remember", "setname",
-  "usage", "newpersonality", "admin", "stats", "broadcast", "models", "modelkey", "modelbase", "modeladd"
+  "usage", "newpersonality", "admin", "stats", "broadcast", "groupmemory"
 ]);
 
 export async function handleUserCommand(env, ctx, command, args, message, from, chat) {
@@ -345,66 +347,25 @@ export async function handleUserCommand(env, ctx, command, args, message, from, 
     await handleNewPersonalityCommand(env, chatId, userId, args);
     return;
   }
-  if (cmd === "models") {
-    if (isGroup) { await privateOnlyNotice(env, chatId, userId); return; }
-    await upsertUser(env, from);
-    await showUserModelMenu(env, chatId, null, userId);
-    return;
-  }
-  if (cmd === "modelkey") {
-    if (!isAdmin(env, userId) || isGroup) {
-      if (message && message.message_id) await deleteMessage(env, chatId, message.message_id);
-      await sendMessage(env, chatId, "Admin-only command in private chat.");
-      return;
+  if (cmd === "models" || cmd === "modelkey" || cmd === "modelbase" || cmd === "modeladd") {
+    // Retired: model selection and provider configuration commands were
+    // removed by the architecture reset. Nyra uses one fixed Groq model.
+    // /modelkey must never store a key sent in chat: the GROQ_API_KEYS
+    // secret is set only via wrangler/dashboard. Delete any key text
+    // from chat history manually if one was pasted.
+    if (message && message.message_id && cmd === "modelkey") {
+      await deleteMessage(env, chatId, message.message_id);
     }
-    const match = String(args || "").trim().match(/^(\S+)\s+([\s\S]{8,4096})$/);
-    let keyStored = false;
-    try {
-      if (!match) throw new Error("Usage: /modelkey MODEL_ID API_KEY");
-      await setModelApiKey(env, match[1], match[2]);
-      keyStored = true;
-      await sendMessage(env, chatId, "✅ کلید API به‌صورت رمزنگاری‌شده ذخیره شد.");
-    } catch (error) {
-      await sendMessage(env, chatId, "خطا در ذخیرهٔ کلید: " + escapeHtml(error instanceof Error ? error.message : String(error)), { parse_mode: "HTML" });
-    } finally {
-      if (message && message.message_id) {
-        const removed = await deleteMessage(env, chatId, message.message_id);
-        if (!removed || !removed.ok) {
-          const warning = keyStored
-            ? "⚠️ کلید ذخیره شد، اما حذف پیام حاوی آن از تلگرام ناموفق بود. پیام را دستی حذف کن و اگر احتمال می‌دهی کسی آن را دیده، کلید را از ارائه‌دهنده تعویض کن."
-            : "⚠️ حذف پیام فرمان ناموفق بود. اگر پیام حاوی کلید است، آن را دستی حذف و در صورت احتمال مشاهده، کلید را تعویض کن.";
-          await sendMessage(env, chatId, warning);
-        }
-      }
-    }
-    return;
-  }
-  if (cmd === "modelbase") {
-    if (!isAdmin(env, userId) || isGroup) { await sendMessage(env, chatId, "Admin-only command in private chat."); return; }
-    const match = String(args || "").trim().match(/^(\S+)\s+([\s\S]+)$/);
-    if (!match) { await sendMessage(env, chatId, "Usage: /modelbase MODEL_ID https://provider.example/v1"); return; }
-    try {
-      await updateModelAdmin(env, match[1], { base_url: match[2].trim() });
-      await sendMessage(env, chatId, "✅ نشانی سرویس ذخیره شد.");
-    } catch (error) {
-      await sendMessage(env, chatId, "خطا: " + escapeHtml(error instanceof Error ? error.message : String(error)), { parse_mode: "HTML" });
-    }
-    return;
-  }
-  if (cmd === "modeladd") {
-    if (!isAdmin(env, userId) || isGroup) { await sendMessage(env, chatId, "Admin-only command in private chat."); return; }
-    const parts = String(args || "").split("|").map(value => value.trim());
-    if (parts.length !== 3) { await sendMessage(env, chatId, "Usage: /modeladd Name | model-id | https://gateway.example/v1"); return; }
-    try {
-      const { createCustomModel } = await import("./providers/registry.js");
-      const id = await createCustomModel(env, { label: parts[0], model: parts[1], base_url: parts[2] });
-      await sendMessage(env, chatId, "✅ مدل ساخته شد. شناسه: <code>" + escapeHtml(id) + "</code>\nکلید را با /modelkey " + escapeHtml(id) + " YOUR_API_KEY تنظیم کنید.", { parse_mode: "HTML" });
-    } catch (error) {
-      await sendMessage(env, chatId, "خطا: " + escapeHtml(error instanceof Error ? error.message : String(error)), { parse_mode: "HTML" });
-    }
+    await sendMessage(env, chatId, "Model selection is retired. Nyra uses the fixed Groq model Qwen3.8 27B; API keys are configured only as the GROQ_API_KEYS Worker secret.");
     return;
   }
 
+  if (cmd === "groupmemory") {
+    if (isGroup) { await privateOnlyNotice(env, chatId, userId); return; }
+    await upsertUser(env, from);
+    await showGroupMemoryMenu(env, chatId, userId);
+    return;
+  }
   if (cmd === "stats") {
     await handleStatsCommand(env, chatId, userId);
     return;
@@ -436,7 +397,7 @@ export async function handleUserCommand(env, ctx, command, args, message, from, 
   // Unknown command — silent in groups; private gets a short tip.
   if (isGroup) return;
   const user = await getUser(env, userId);
-  const locale = user?.locale || "en-US";
+  const locale = String(user?.locale || "en-US");
   await sendMessage(env, chatId, locale.startsWith("fa")
     ? "❓ دستور ناشناخته. /help را ببینید."
     : "❓ Unknown command. Try /help.");
@@ -445,55 +406,15 @@ export async function handleUserCommand(env, ctx, command, args, message, from, 
 
 
 export async function showUserModelMenu(env, chatId, messageId, userId) {
-  const user = await getUser(env, userId);
-  const models = await getSelectableModels(env, userId);
-  const active = user && user.selected_model_id ? String(user.selected_model_id) : "";
-  const lines = ["<b>🤖 انتخاب مدل گفتگو</b>", ""];
-  const rows: any[] = [];
-  if (!models.length) lines.push("فعلاً مدلی برای حساب شما آماده نیست. مدیر باید مدل را فعال و کلید API آن را تنظیم کند.");
-  for (const model of models) {
-    const selected = active ? model.id === active : model.is_default;
-    lines.push((selected ? "✅ " : "▫️ ") + escapeHtml(model.label));
-    rows.push([{ text: (selected ? "✓ " : "") + model.label.slice(0, 48), callback_data: "mdl:set:" + model.id }]);
-  }
-  rows.push([{ text: "بازگشت به تنظیمات", callback_data: "set:menu" }]);
-  const text = lines.join("\n");
+  const text = "<b>🤖 AI Model</b>\n\nNyra uses one fixed model: <b>Groq Qwen3.8 27B</b>. Model selection is retired.";
+  const rows = [[{ text: "Back to settings", callback_data: "set:menu" }]];
   if (messageId) await editMessage(env, chatId, messageId, text, buildInlineKeyboard(rows), "HTML");
   else await sendMessage(env, chatId, text, { parse_mode: "HTML", reply_markup: buildInlineKeyboard(rows) });
 }
 
 export async function showAdminModels(env, chatId, messageId) {
-  const models = await getAdminModelList(env);
-  const lines = ["<b>🤖 مدیریت مدل‌های هوش مصنوعی</b>", ""];
-  const rows: any[] = [];
-  if (!models.length) lines.push("فهرست مدل‌ها خالی است.");
-  for (const model of models) {
-    lines.push("<b>" + escapeHtml(model.label) + "</b>");
-    if (model.provider === "cloudflare") {
-      lines.push("وضعیت: " + (model.enabled ? "فعال" : "خاموش")
-        + " · Workers AI binding: " + (model.binding_available ? "متصل" : "در دسترس نیست")
-        + (model.fallback_only ? " · جایگزین خودکار در خطای 429" : " · قابل انتخاب توسط کاربران"));
-      rows.push([{ text: (model.enabled ? "خاموش کردن" : "روشن کردن") + " · " + model.id.slice(0, 14), callback_data: "adm:model:toggle:" + model.id }]);
-      continue;
-    }
-    lines.push("وضعیت: " + (model.enabled ? "فعال" : "خاموش")
-      + " · " + (model.has_api_key ? "کلید ذخیره شده" : "بدون کلید")
-      + " · " + (model.fallback_only ? "جایگزین خودکار" : (model.user_selectable ? "قابل انتخاب برای همه" : "فقط مدیر"))
-      + (model.is_default ? " · پیش‌فرض" : ""));
-    const controls: any[] = [
-      { text: (model.enabled ? "خاموش" : "روشن") + " · " + model.id.slice(0, 14), callback_data: "adm:model:toggle:" + model.id }
-    ];
-    if (!model.fallback_only && model.user_selectable) controls.push({ text: model.is_default ? "✓ پیش‌فرض" : "انتخاب پیش‌فرض", callback_data: "adm:model:default:" + model.id });
-    rows.push(controls);
-    if (!model.fallback_only) rows.push([{ text: model.user_selectable ? "فقط مدیر" : "قابل انتخاب برای همه", callback_data: "adm:model:visibility:" + model.id }]);
-  }
-  lines.push("", "برای Groq و مدل‌های سفارشی از فرمان‌های API استفاده کنید:");
-  lines.push("<code>/modelkey MODEL_ID API_KEY</code>");
-  lines.push("<code>/modelbase MODEL_ID https://.../v1</code>");
-  lines.push("<code>/modeladd Name | model-id | https://.../v1</code>");
-  lines.push("مدل‌های Cloudflare با Workers AI binding اجرا می‌شوند و فقط روشن/خاموش دارند.");
-  rows.push([{ text: "بازگشت", callback_data: "adm:main" }]);
-  const text = lines.join("\n");
+  const text = "<b>🤖 AI Models</b>\n\nModel management is retired. Nyra uses one fixed Groq model (Qwen3.8 27B); keys are configured only as the GROQ_API_KEYS Worker secret.";
+  const rows = [[{ text: "Back", callback_data: "adm:main" }]];
   if (messageId) await editMessage(env, chatId, messageId, text, buildInlineKeyboard(rows), "HTML");
   else await sendMessage(env, chatId, text, { parse_mode: "HTML", reply_markup: buildInlineKeyboard(rows) });
 }
@@ -511,7 +432,6 @@ export async function showAdminMenu(env, chatId, messageId) {
     [{ text: fa ? "🚫 مسدودها" : "🚫 Blocked", callback_data: "adm:blocked" }, { text: fa ? "📊 آمار" : "📊 Stats", callback_data: "adm:stats" }],
     [{ text: fa ? "💚 وضعیت" : "💚 Status", callback_data: "adm:status" }],
     [{ text: fa ? "😀 واکنش‌ها" : "😀 Reactions", callback_data: "adm:react" }, { text: fa ? "⚠️ نگهداری" : "⚠️ Maintenance", callback_data: "adm:maint" }],
-    [{ text: fa ? "🤖 مدل‌های هوش مصنوعی" : "🤖 AI Models", callback_data: "adm:models" }],
     [{ text: fa ? "🔔 تریگرها" : "🔔 Triggers", callback_data: "adm:triggers" }],
     [{ text: fa ? "بستن" : "Close", callback_data: "adm:close" }]
   ];
@@ -597,15 +517,12 @@ export async function showAdminStats(env, chatId, messageId) {
     const ch = await env.DB.prepare("SELECT COUNT(*) AS c FROM chats").first(); chatCount = ch ? ch.c : 0;
     const tm = await env.DB.prepare("SELECT COUNT(*) AS c FROM thread_messages").first(); threadCount = tm ? tm.c : 0;
   } catch (err) {}
-  let availableModels: any[] = [];
-  try { availableModels = await getAdminModelList(env); } catch (err) {}
-  const defaultModel = availableModels.find(model => model.is_default && model.enabled && model.has_api_key);
-  const configured = !!defaultModel;
+  const configured = groqKeysConfigured(env);
   const text = "<b>Statistics</b>\\n\\nUsers: " + userCount
     + "\\nChats: " + chatCount
     + "\\nThread messages: " + threadCount
-    + "\\nAI models configured: " + availableModels.filter(model => model.enabled && model.has_api_key).length
-    + "\\nDefault model: " + (defaultModel ? escapeHtml(defaultModel.label) : "not configured")
+    + "\\nAI model: Groq Qwen3.8 27B"
+    + "\\nGroq keys configured: " + (configured ? "yes" : "no")
     + "\\nBlocked users: " + blockedCount;
   await editMessage(env, chatId, messageId, text, buildInlineKeyboard([[{ text: "Back", callback_data: "adm:main" }]]), "HTML");
 }
@@ -614,10 +531,7 @@ export async function showAdminStatus(env, chatId, messageId) {
   let dbOk = false, kvOk = false;
   try { await env.DB.prepare("SELECT 1").first(); dbOk = true; } catch (err) {}
   try { await env.KV.get("healthcheck"); kvOk = true; } catch (err) {}
-  let availableModels: any[] = [];
-  try { availableModels = await getAdminModelList(env); } catch (err) {}
-  const defaultModel = availableModels.find(item => item.is_default && item.enabled && item.has_api_key);
-  const model = defaultModel ? escapeHtml(defaultModel.label) : "not configured";
+  const model = "Groq Qwen3.8 27B (" + (groqKeysConfigured(env) ? "keys configured" : "keys NOT configured") + ")";
   const text = "<b>System Status</b>\\n\\nD1: " + (dbOk ? "OK" : "FAIL")
     + "\\nKV: " + (kvOk ? "OK" : "FAIL")
     + "\\nCentral AI: " + model

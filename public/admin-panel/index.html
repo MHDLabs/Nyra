@@ -47,19 +47,8 @@
     </header>
 
     <main class="layout">
-      <section id="tab-dashboard" class="tab active"><div class="panel full dashboard-hero"><div><span class="eyebrow">NYRA / CONTROL CENTER</span><h2>اتاق فرمان نایرا</h2><p class="muted">وضعیت زندهٔ سرویس، گفتگوها و صف پردازش</p></div><div class="dashboard-status"><span class="status-dot"></span><span>پنل عملیاتی</span></div></div><div class="dashboard-grid" id="dashboard-grid"><div class="metric-card"><span>در حال دریافت</span><strong>—</strong></div></div><div class="panel full diagnostics-panel"><div class="panel-head"><div><span class="eyebrow">RELIABILITY / DLQ</span><h2>رویدادهای نیازمند بررسی</h2></div><button type="button" class="btn ghost" id="failed-refresh">بازخوانی</button></div><div id="failed-list" class="failed-list"><p class="muted">در حال دریافت...</p></div></div><div class="panel full dashboard-foot"><div><span class="eyebrow">ACTIVE MODEL</span><h3 id="dashboard-model">در حال بررسی...</h3></div><div><span class="eyebrow">DATABASE SCHEMA</span><h3 id="dashboard-schema">—</h3></div></div></section>
+      <section id="tab-dashboard" class="tab active"><div class="panel full dashboard-hero"><div><span class="eyebrow">NYRA / CONTROL CENTER</span><h2>اتاق فرمان نایرا</h2><p class="muted">وضعیت زندهٔ سرویس، گفتگوها و صف پردازش</p></div><div class="dashboard-status"><span class="status-dot"></span><span>پنل عملیاتی</span></div></div><div class="dashboard-grid" id="dashboard-grid"><div class="metric-card"><span>در حال دریافت</span><strong>—</strong></div></div><div class="panel full dashboard-foot"><div><span class="eyebrow">AI MODEL</span><h3 id="dashboard-model">در حال بررسی...</h3></div><div><span class="eyebrow">DATABASE SCHEMA</span><h3 id="dashboard-schema">—</h3></div></div></section>
       <section id="tab-inbox" class="tab"><div class="panel list-panel"><div class="panel-head"><h2>صندوق گفتگوها</h2><button type="button" class="btn ghost" id="inbox-refresh">↻</button></div><input type="search" id="inbox-search" placeholder="جستجوی گفتگو یا شناسه..." /><div class="inbox-summary" id="inbox-summary">در حال دریافت گفتگوها...</div><div id="inbox-list" class="list"></div></div><div class="panel detail-panel" id="inbox-detail"><div class="empty-state"><span>✦</span><h2>مرکز گفتگوها</h2><p>برای مشاهده پیام‌ها، یک گفتگو را باز کن.</p></div></div></section>
-      <section id="tab-users" class="tab active">
-        <div class="panel list-panel">
-          <div class="panel-head"><h2>کاربران</h2></div>
-          <input type="search" id="user-search" placeholder="جستجو نام / یوزرنیم / id" style="margin-bottom:12px" />
-          <div id="user-list" class="list"></div>
-        </div>
-        <div class="panel detail-panel" id="user-detail">
-          <p class="muted center">یک کاربر را انتخاب کنید</p>
-        </div>
-      </section>
-
       <section id="tab-groups" class="tab">
         <div class="panel list-panel">
           <div class="panel-head"><h2>گروه‌ها</h2></div>
@@ -71,30 +60,6 @@
       </section>
 
 
-      <section id="tab-models" class="tab">
-        <div class="panel full">
-          <div class="panel-head"><h2>مدل‌های هوش مصنوعی</h2><button type="button" class="btn ghost" id="models-refresh">بازخوانی</button></div>
-          <p class="muted">مدل‌های Cloudflare به‌صورت خودکار از Workers AI binding استفاده می‌کنند و فقط روشن/خاموش دارند. برای Groq و ارائه‌دهنده‌های سفارشی، کلیدها رمزنگاری‌شده در D1 ذخیره می‌شوند.</p>
-          <div id="model-list" class="model-list"></div>
-          <h3>افزودن ارائه‌دهندهٔ OpenAI-compatible</h3>
-          <form id="model-create-form" class="stack model-form">
-            <input id="new-model-label" required maxlength="80" placeholder="نام نمایشی" />
-            <input id="new-model-id" required maxlength="160" placeholder="شناسه مدل" />
-            <input id="new-model-url" required type="url" placeholder="https://gateway.example/v1" />
-            <input id="new-model-key" required type="password" autocomplete="new-password" placeholder="API Key" />
-            <label><input id="new-model-vision" type="checkbox" /> پشتیبانی از تصویر</label>
-            <label><input id="new-model-selectable" type="checkbox" checked /> قابل انتخاب برای همه</label>
-            <button type="submit" class="btn primary">افزودن مدل</button>
-            <p id="model-create-result" class="muted"></p>
-          </form>
-          <div class="maintenance-box">
-            <h3>حالت تعمیرات</h3>
-            <p id="maintenance-status" class="muted">در حال دریافت وضعیت...</p>
-            <button type="button" class="btn danger" id="maintenance-toggle">تغییر وضعیت</button>
-          </div>
-        </div>
-      </section>
-
       <section id="tab-broadcast" class="tab">
         <div class="panel full narrow">
           <div class="panel-head"><h2>ارسال پیام</h2></div>
@@ -102,9 +67,14 @@
             <label>هدف</label>
             <select id="send-target">
               <option value="one">یک کاربر (telegram_id)</option>
-              <option value="campaign">ساخت کمپین همگانی</option>
+              <option value="campaign:all_private">کمپین: همهٔ کاربران واجد شرایط</option>
+              <option value="campaign:all_groups">کمپین: همهٔ گروه‌های واجد شرایط</option>
+              <option value="campaign:global">کمپین: همه (کاربران + گروه‌ها)</option>
+              <option value="campaign:selected_private">کمپین: کاربران انتخاب‌شده</option>
+              <option value="campaign:selected_groups">کمپین: گروه‌های انتخاب‌شده</option>
             </select>
             <input type="text" id="send-id" placeholder="telegram_id" />
+            <input type="text" id="send-ids" placeholder="شناسه‌ها با کاما جدا شوند" style="display:none" />
             <label>متن پیام</label>
             <textarea id="send-text" rows="5" placeholder="متن پیام..."></textarea>
             <button type="submit" class="btn primary">پیش‌نمایش و ادامه</button>
@@ -117,10 +87,8 @@
     <nav class="bottom-nav" id="bottom-nav">
       <button type="button" data-tab="dashboard" class="active"><span class="ico">⌂</span>داشبورد</button>
       <button type="button" data-tab="inbox"><span class="ico">◉</span>Inbox</button>
-      <button type="button" data-tab="users"><span class="ico">👤</span>کاربران</button>
       <button type="button" data-tab="groups"><span class="ico">👥</span>گروه‌ها</button>
       <button type="button" data-tab="broadcast"><span class="ico">✈</span>ارسال</button>
-      <button type="button" data-tab="models"><span class="ico">🤖</span>مدل‌ها</button>
     </nav>
   </div>
 

@@ -8,9 +8,8 @@
     "test": "tsx --test test/*.test.js",
     "test:ts": "tsx --test test/ts-smoke.test.ts",
     "test:all": "tsx --test test/*.test.js test/*.test.ts",
-    "typecheck": "npm run typecheck:worker && npm run typecheck:web",
+    "typecheck": "npm run typecheck:worker",
     "typecheck:worker": "tsc -p tsconfig.worker.json",
-    "typecheck:web": "tsc -p tsconfig.web.json",
     "types:worker": "wrangler types",
     "types:check": "wrangler types --check",
     "deploy": "node scripts/postdeploy.mjs",
@@ -26,22 +25,10 @@
         "description": "REQUIRED — random webhook secret token, also used as the X-Setup-Secret header for /setup. Generate with `openssl rand -hex 32`. Never reuse the bot token."
       },
       "ADMIN_IDS": {
-        "description": "REQUIRED — numeric Telegram user ID(s) of the administrator(s), digits only (e.g. `123456789`), comma-separated for several. Find yours by sending any message to @userinfobot."
+        "description": "REQUIRED — set as a SECRET (wrangler secret put ADMIN_IDS), never in [vars] or git. Numeric Telegram user ID(s) of the administrator(s), digits only (e.g. `123456789`), comma-separated for several. Find yours by sending any message to @userinfobot. Set it before deploying a build without the old tracked value, or admin commands will be disabled."
       },
-      "AI_API_KEY": {
-        "description": "Legacy compatibility only; the current model registry stores provider keys encrypted in D1 using NYRA_MODEL_ENCRYPTION_KEY."
-      },
-      "AI_MODEL": {
-        "description": "Legacy compatibility only; current model selection is managed through the D1 model catalog."
-      },
-      "AI_BASE_URL": {
-        "description": "Legacy compatibility only; current provider endpoints are managed through the encrypted model catalog."
-      },
-      "AI_SUPPORTS_VISION": {
-        "description": "Optional — set to true only when the configured model and endpoint support image input."
-      },
-      "NYRA_MODEL_ENCRYPTION_KEY": {
-        "description": "REQUIRED to save/decrypt provider API keys in the D1 model registry. Use a stable secret of at least 32 characters; do not rotate without re-entering affected provider keys."
+      "GROQ_API_KEYS": {
+        "description": "REQUIRED — the only AI secret. One or more Groq API keys, comma- or newline-delimited. Model (qwen/qwen3.8-27b) and base URL are hardcoded in src/groq/config.ts. Keys are never stored in D1/KV or logged."
       }
     }
   },
