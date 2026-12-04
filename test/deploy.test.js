@@ -1,5 +1,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+test("wrangler.toml declares Durable Objects with new_sqlite_classes only", () => {
+  // Free-plan deploys reject KV-backed new_classes (Cloudflare API 10097);
+  // the v1 migration must use SQLite-backed classes. See run #465.
+  const toml = readFileSync(new URL("../wrangler.toml", import.meta.url), "utf8");
+  assert.match(toml, /new_sqlite_classes\s*=\s*\[\s*"GroqKeyManagerDO"\s*,\s*"ConversationDO"\s*\]/);
+  assert.ok(!/^new_classes\s*=/m.test(toml));
+});
 
 function exactUrlInList(urls, expected) {
   return urls.some(function (u) { return u === expected; });
