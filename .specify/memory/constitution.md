@@ -5,9 +5,9 @@
 This constitution defines the approved product and engineering direction for Nyra.
 
 **Status:** Approved project direction  
-**Version:** 3.0.0  
+**Version:** 3.0.1  
 **Ratified:** 2026-11-18  
-**Last Amended:** 2026-12-04
+**Last Amended:** 2026-12-10
 
 ## Core Principles
 
@@ -104,7 +104,7 @@ Historical documents must clearly identify historical decisions and must not pre
 - Branch from latest `main`; do not push directly to `main`.
 - Never force-push or rewrite published history.
 - Production deployment occurs only through the verification-gated GitHub Actions workflow.
-- Keep technical documentation, code comments, issues, PRs and commits in English; keep the Persian README in Persian.
+- Keep all repository documentation, code comments, issues, pull requests, and commit messages in English. Do not maintain a separate Persian README or duplicate translated documentation.
 - Prefer existing utilities and patterns. Add dependencies only when a clear need is demonstrated.
 
 ## Governance
